@@ -37,6 +37,13 @@ export function formatCompactNaira(value: number): string {
   return `₦ ${value.toLocaleString('en-NG', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 }
 
+export const EMPTY_INVESTMENT_PRODUCT_SUMMARIES: InvestmentProductSummary[] = [
+  { product: 'Fixed Fund Placement', productRef: 'PROD_FFP_001', totalAmount: 0, count: 0 },
+  { product: 'Save Wise', productRef: 'PROD_SW_001', totalAmount: 0, count: 0 },
+  { product: 'Save My Rent', productRef: 'PROD_SMR_001', totalAmount: 0, count: 0 },
+  { product: 'Kiddies Piggy Save', productRef: 'PROD_KPS_001', totalAmount: 0, count: 0 },
+];
+
 export function buildInvestmentProductSummaries(investments: Investment[]): InvestmentProductSummary[] {
   const grouped = new Map<string, InvestmentProductSummary>();
 

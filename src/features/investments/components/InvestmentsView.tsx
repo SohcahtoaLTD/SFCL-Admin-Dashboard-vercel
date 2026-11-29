@@ -18,6 +18,7 @@ import {
   type InvestmentProductSummary,
 } from '../types/investment';
 import {
+  EMPTY_INVESTMENT_PRODUCT_SUMMARIES,
   formatCompactNaira,
   formatInvestmentCurrency,
   getInvestmentStatusBucket,
@@ -151,11 +152,13 @@ function InvestmentsView({
     filters.accruedInterest !== '';
   const isUnfilteredEmpty = !initialError && visibleRows.length === 0 && !hasActiveFilters;
 
+  const displayedSummaries =
+    productSummaries.length > 0 ? productSummaries : EMPTY_INVESTMENT_PRODUCT_SUMMARIES;
+
   return (
     <div className="flex flex-col gap-6 px-4 py-4 sm:px-6 lg:px-8 lg:py-5">
-      {productSummaries.length > 0 && (
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
-          {productSummaries.map((card) => (
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
+        {displayedSummaries.map((card) => (
             <div key={card.product} className="flex min-h-[150px] flex-col justify-between gap-2.5 rounded-lg border border-neutral-25 bg-cream p-4">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-body text-[15px] leading-[165%] font-medium text-[#0D0B09]">
@@ -180,7 +183,6 @@ function InvestmentsView({
             </div>
           ))}
         </div>
-      )}
 
       <div className="flex flex-col overflow-hidden rounded-card border border-neutral-25 bg-cream">
         {productTabs.length > 1 && (
@@ -270,7 +272,7 @@ function InvestmentsView({
           )
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <div className="max-h-[420px] overflow-auto scrollbar-thin">
               <table className="w-full min-w-[1100px] table-fixed border-collapse">
                 <colgroup>
                   <col className="w-[26%]" />

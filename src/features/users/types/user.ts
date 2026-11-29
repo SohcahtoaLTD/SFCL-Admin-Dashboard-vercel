@@ -116,3 +116,10 @@ export interface CustomerProfile {
   transactionsCount: number;
   transactionsVolume: number;
 }
+
+/** Customer activity sections whose request failed, so the page can say so instead of showing an empty list. */
+export interface CustomerActivityUnavailable {
+  transactions: boolean;
+  investments: boolean;
+  loans: boolean;
+}

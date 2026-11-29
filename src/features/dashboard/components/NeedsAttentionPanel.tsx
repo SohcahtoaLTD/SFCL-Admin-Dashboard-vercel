@@ -51,30 +51,30 @@ function NeedsAttentionPanel({ counts }: { counts: NeedsAttentionCounts }) {
   ];
 
   return (
-    <div className="flex min-h-[380px] flex-col gap-5 rounded-[20px] border border-neutral-25 bg-cream p-5">
-      <h2 className="font-display text-[20px] leading-[130%] font-extrabold tracking-[-0.1px] text-black">
+    <div className="flex h-full min-h-[360px] flex-col gap-5 rounded-[20px] border border-neutral-25 bg-cream p-6">
+      <h2 className="font-display text-[20px] leading-[130%] font-extrabold tracking-[-0.1px] text-ink-strong">
         Needs attention
       </h2>
-      <ul className="flex flex-col gap-5 pt-4">
+      <ul className="flex flex-col gap-5 pt-2">
         {items.map((item) => (
           <li key={item.key}>
             <Link
               href={item.href}
-              className="group -mx-5 flex items-center gap-3 px-5 py-2.5 transition-colors hover:bg-neutral-25"
+              className="group -mx-6 flex items-center gap-3 px-6 py-2.5 transition-colors hover:bg-neutral-25"
             >
               <Image src={item.iconSrc} alt="" width={44} height={44} className="size-11 shrink-0" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-body text-[15px] leading-[165%] font-bold text-neutral-900">
                   {item.title}
                 </span>
-                <span className="block truncate font-body text-[13px] leading-[150%] font-normal text-neutral-300">
+                <span className="block truncate font-body text-[13px] leading-[150%] font-normal text-neutral-400">
                   {item.subtitle}
                 </span>
               </span>
               <ArrowRight2
                 size={16}
                 variant="Linear"
-                className="shrink-0 text-neutral-300 transition-colors group-hover:text-neutral-500"
+                className="shrink-0 text-neutral-400 transition-colors group-hover:text-neutral-600"
                 aria-hidden="true"
               />
             </Link>

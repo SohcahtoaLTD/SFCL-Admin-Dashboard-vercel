@@ -10,15 +10,15 @@ interface StatCardProps {
 
 function StatCard({ label, value, caption, iconSrc }: StatCardProps) {
   return (
-    <div className="flex min-h-[150px] flex-col justify-between gap-2.5 rounded-lg border border-neutral-25 bg-cream p-4">
-      <div className="flex items-center justify-between">
-        <span className="font-body text-[15px] leading-[165%] font-medium text-[#0D0B09]">{label}</span>
-        <Image src={iconSrc} alt="" width={30} height={30} className="size-[35px] shrink-0" />
+    <div className="flex min-h-[150px] flex-col justify-between gap-2.5 rounded-lg border border-neutral-25 bg-cream p-5">
+      <div className="flex items-center justify-between gap-3">
+        <span className="font-body text-[15px] leading-[165%] font-medium text-ink-strong">{label}</span>
+        <Image src={iconSrc} alt="" width={35} height={35} className="size-[35px] shrink-0" />
       </div>
-      <span className="font-numeric text-[32px] leading-[125%] font-bold tracking-[-0.32px] text-[#0D0B09] tabular-nums">
+      <span className="font-numeric text-[32px] leading-[125%] font-bold tracking-[-0.32px] text-ink-strong tabular-nums">
         {value}
       </span>
-      <span className="font-body text-[13px] leading-[150%] font-normal text-[#8C847C]">{caption}</span>
+      <span className="font-body text-[13px] leading-[150%] font-normal text-neutral-400">{caption}</span>
     </div>
   );
 }

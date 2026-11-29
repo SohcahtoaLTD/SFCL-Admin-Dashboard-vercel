@@ -255,6 +255,17 @@ function LoanDetailSheet({
         toast.error('Download link is not available yet.');
         return;
       }
+      let safeProtocol = false;
+      try {
+        const parsed = new URL(targetUrl, window.location.origin);
+        safeProtocol = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+      } catch {
+        safeProtocol = false;
+      }
+      if (!safeProtocol) {
+        toast.error('Download link has an unsupported URL scheme.');
+        return;
+      }
       window.open(targetUrl, '_blank', 'noopener,noreferrer');
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Unable to open document download link.');

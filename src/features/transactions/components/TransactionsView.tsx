@@ -261,7 +261,7 @@ function TransactionsView({
           )
         ) : (
           <>
-            <div className="overflow-x-auto" aria-busy={isLoading}>
+            <div className="max-h-[420px] overflow-auto scrollbar-thin" aria-busy={isLoading}>
               <table className="w-full min-w-[1000px] table-fixed border-collapse">
                 <colgroup>
                   <col className="w-[28%]" />

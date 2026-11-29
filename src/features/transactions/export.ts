@@ -1,3 +1,4 @@
+import { csvEscape } from '@/lib/csv';
 import type { Transaction } from './types/transaction';
 import { describeFilters, type TransactionFilters } from './types/filters';
 import { CHANNEL_LABEL, TYPE_LABEL } from './utils';
@@ -37,12 +38,6 @@ function downloadBlob(blob: Blob, filename: string) {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
-}
-
-function csvEscape(value: string | number): string {
-  const text = String(value);
-  if (/[",\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
-  return text;
 }
 
 export function exportTransactionsToCsv(transactions: Transaction[], filters: TransactionFilters) {

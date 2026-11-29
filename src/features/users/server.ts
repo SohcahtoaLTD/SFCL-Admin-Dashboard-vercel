@@ -9,3 +9,4 @@ export {
   getUsers,
   isLiveUsersApi,
 } from './actions/users';
+export type { CustomerActivity } from './actions/users';

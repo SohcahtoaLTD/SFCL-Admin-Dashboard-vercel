@@ -102,20 +102,21 @@ describe('dashboard domain summarizers', () => {
     });
   });
 
-  it('counts active/disbursed loans, disbursed amount, and loans in review', () => {
+  it('counts active/disbursed loans and leases separately, and counts loans in review', () => {
     const summary = summarizeDashboardLoans([
       makeLoan({ id: '1', status: 'disbursed', amount: 250_000 }),
       makeLoan({ id: '2', status: 'active', amount: 150_000 }),
-      makeLoan({ id: '3', status: 'in-review', amount: 500_000 }),
-      makeLoan({ id: '4', status: 'pending', amount: 100_000 }),
-      makeLoan({ id: '5', status: 'declined', amount: 300_000 }),
+      makeLoan({ id: '3', status: 'disbursed', category: 'LEASE', product: 'Lease', amount: 350_000 }),
+      makeLoan({ id: '4', status: 'in-review', amount: 500_000 }),
+      makeLoan({ id: '5', status: 'pending', amount: 100_000 }),
+      makeLoan({ id: '6', status: 'declined', amount: 300_000 }),
     ]);
 
     expect(summary).toEqual({
       activeLoans: 2,
       disbursedLoansAmount: 400_000,
-      activeLease: 0,
-      disbursedLeaseAmount: 0,
+      activeLease: 1,
+      disbursedLeaseAmount: 350_000,
       loansInReview: 2,
     });
   });
@@ -151,7 +152,7 @@ describe('dashboard domain summarizers', () => {
 });
 
 describe('buildTransactionVolumeByPeriod', () => {
-  it('groups investment and loan amounts across 7 days, 30 days, and 12 months', () => {
+  it('groups investment, loan, and lease amounts across 7 days, 30 days, and 12 months', () => {
     const referenceDate = new Date('2026-10-25T18:00:00.000Z');
     const result = buildTransactionVolumeByPeriod(
       [
@@ -161,20 +162,27 @@ describe('buildTransactionVolumeByPeriod', () => {
       [
         makeLoan({ id: '2', amount: 80_000, requested: '24 Oct 2026' }),
         makeLoan({ id: '4', amount: 50_000, requested: '10 Oct 2026' }),
+        makeLoan({
+          id: '5',
+          category: 'LEASE',
+          product: 'Lease',
+          amount: 200_000,
+          requested: '25 Oct 2026',
+        }),
       ],
       referenceDate,
     );
 
     expect(result['7 days']).toHaveLength(7);
-    expect(result['7 days'][6]).toEqual({ day: 'Sun', investment: 1_119_999, loans: 0, lease: 0 });
+    expect(result['7 days'][6]).toEqual({ day: 'Sun', investment: 1_119_999, loans: 0, lease: 200_000 });
     expect(result['7 days'][5]).toEqual({ day: 'Sat', investment: 0, loans: 80_000, lease: 0 });
 
     expect(result['30 days']).toHaveLength(4);
-    expect(result['30 days'][3]).toEqual({ day: 'Wk 4', investment: 1_119_999, loans: 80_000, lease: 0 });
+    expect(result['30 days'][3]).toEqual({ day: 'Wk 4', investment: 1_119_999, loans: 80_000, lease: 200_000 });
     expect(result['30 days'][1]).toEqual({ day: 'Wk 2', investment: 0, loans: 50_000, lease: 0 });
 
     expect(result['12 months']).toHaveLength(12);
-    expect(result['12 months'][11]).toEqual({ day: 'Oct', investment: 1_119_999, loans: 130_000, lease: 0 });
+    expect(result['12 months'][11]).toEqual({ day: 'Oct', investment: 1_119_999, loans: 130_000, lease: 200_000 });
   });
 
   it('buckets LEASE-category loans into their own series', () => {

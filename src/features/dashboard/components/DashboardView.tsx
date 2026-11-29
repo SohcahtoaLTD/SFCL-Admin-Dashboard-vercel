@@ -34,7 +34,7 @@ async function DashboardStatsSection() {
     },
     {
       label: 'Active lease',
-      value: formatCount(stats.activeLease),
+      value: formatCount(stats.activeLease ?? null),
       caption: `${formatDashboardCompactNaira(stats.disbursedLeaseAmount ?? 0)} disbursed`,
       iconSrc: '/Lease-loans.svg',
     },

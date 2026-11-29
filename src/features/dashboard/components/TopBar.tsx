@@ -27,13 +27,22 @@ const ROUTE_HEADERS: Record<string, { title: string; subtitle: string }> = {
   '/settings': { title: 'Settings', subtitle: 'Manage your admin preferences.' },
 };
 
-function TopBar({ greeting, subtitle, userName, userRole, notificationCount = 0, onMenuClick, menuOpen = false, menuButtonRef }: TopBarProps) {
+function TopBar({
+  greeting,
+  subtitle,
+  userName,
+  userRole,
+  notificationCount = 0,
+  onMenuClick,
+  menuOpen = false,
+  menuButtonRef,
+}: TopBarProps) {
   const pathname = usePathname();
   const header = ROUTE_HEADERS[pathname];
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   return (
-    <header className="flex h-[84px] shrink-0 items-center justify-between gap-3 border-b border-neutral-25 bg-cream px-4 pt-5 pb-4 sm:gap-4 sm:px-[18px]">
+    <header className="flex h-21 shrink-0 items-center justify-between gap-3 border-b border-neutral-25 bg-cream px-4 pt-5 pb-4 sm:gap-4 sm:px-[18px]">
       <div className="flex min-w-0 items-center gap-3">
         <button
           ref={menuButtonRef}
@@ -51,11 +60,15 @@ function TopBar({ greeting, subtitle, userName, userRole, notificationCount = 0,
           alt="SohCahToa Finance"
           width={108}
           height={40}
-          className="h-auto w-[96px] shrink-0 sm:hidden"
+          className="h-auto w-24 shrink-0 sm:hidden"
         />
         <div className="hidden min-w-0 sm:block">
-          <h1 className="truncate font-display text-xl font-[800] text-ink-strong leading-[125%] tracking-[-0.24px] sm:text-2xl">{header ? header.title : greeting}</h1>
-          <p className="mt-1 truncate font-body text-[13px] font-[400] text-neutral-300">{header ? header.subtitle : subtitle}</p>
+          <h1 className="truncate font-display text-xl font-extrabold text-ink-strong leading-[125%] tracking-[-0.24px] sm:text-2xl">
+            {header ? header.title : greeting}
+          </h1>
+          <p className="mt-1 truncate font-body text-[13px] font-normal text-neutral-300">
+            {header ? header.subtitle : subtitle}
+          </p>
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-2 sm:gap-3">
@@ -80,7 +93,13 @@ function TopBar({ greeting, subtitle, userName, userRole, notificationCount = 0,
               type="button"
               className="flex h-11 items-center gap-2.5 rounded-full border border-neutral-25 bg-cream py-1.5 pr-3 pl-1.5 text-ink-strong shadow-header-control transition-colors hover:bg-neutral-25 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
             >
-              <Image src="/user-header-dashboard.svg" alt="" width={32} height={32} className="size-8 shrink-0" />
+              <Image
+                src="/user-header-dashboard.svg"
+                alt=""
+                width={32}
+                height={32}
+                className="size-8 shrink-0"
+              />
               <span className="hidden text-left sm:block">
                 <span className="block font-body text-[13px] leading-[150%] font-bold text-ink-strong">
                   {userName}
@@ -108,7 +127,13 @@ function TopBar({ greeting, subtitle, userName, userRole, notificationCount = 0,
               onClick={() => setProfileMenuOpen(false)}
               className="flex w-full items-center gap-3 rounded-lg p-2 text-left transition-colors hover:bg-primary-25 hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-primary-500"
             >
-              <Image src="/user-header-dashboard.svg" alt="" width={44} height={44} className="size-11 shrink-0" />
+              <Image
+                src="/user-header-dashboard.svg"
+                alt=""
+                width={44}
+                height={44}
+                className="size-11 shrink-0"
+              />
               <span className="min-w-0 flex-1">
                 <span className="block font-body text-[15px] leading-[165%] font-bold text-neutral-900">
                   Personal details

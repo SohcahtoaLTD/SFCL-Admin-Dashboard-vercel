@@ -20,7 +20,13 @@ import {
   INVESTMENT_STATUS_TONE,
   type Investment,
 } from '@/features/investments';
-import { LOAN_STATUS_LABEL, LOAN_STATUS_TONE, type Loan, type LoanStatus } from '@/features/loans';
+import {
+  isLeaseLoan,
+  LOAN_STATUS_LABEL,
+  LOAN_STATUS_TONE,
+  type Loan,
+  type LoanStatus,
+} from '@/features/loans';
 import {
   formatCompactNaira,
   formatDisplayDate,
@@ -29,7 +35,7 @@ import {
   type Transaction,
   type TransactionStatus,
 } from '@/features/transactions';
-import type { CustomerProfile } from '../types/user';
+import type { CustomerActivityUnavailable, CustomerProfile } from '../types/user';
 import { formatJoinedDate } from '../utils';
 
 const PAGE_SIZE = 10;
@@ -197,12 +203,26 @@ function CustomerTableEmptyState({
   itemLabel,
   search,
   onClearSearch,
+  failed = false,
 }: {
   itemLabel: string;
   search: string;
   onClearSearch: () => void;
+  /** The request for this section failed, so an empty list would be misleading. */
+  failed?: boolean;
 }) {
   const hasSearch = search.trim() !== '';
+
+  if (failed) {
+    return (
+      <EmptyState
+        heading={`Couldn't load ${itemLabel}`}
+        description={`We couldn't load this customer's ${itemLabel} right now. Refresh the page to try again.`}
+        role="alert"
+        className="min-h-[300px] px-6 py-12"
+      />
+    );
+  }
 
   return (
     <EmptyState
@@ -233,9 +253,22 @@ interface CustomerDetailViewProps {
   transactions: Transaction[];
   investments: Investment[];
   loans: Loan[];
+  unavailable?: CustomerActivityUnavailable;
 }
 
-function OverflowMenu({ isSuspended, onToggleStatus }: { isSuspended: boolean; onToggleStatus: () => void }) {
+const ALL_AVAILABLE: CustomerActivityUnavailable = {
+  transactions: false,
+  investments: false,
+  loans: false,
+};
+
+function OverflowMenu({
+  isSuspended,
+  onToggleStatus,
+}: {
+  isSuspended: boolean;
+  onToggleStatus: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -279,18 +312,26 @@ function OverflowMenu({ isSuspended, onToggleStatus }: { isSuspended: boolean; o
   );
 }
 
-function CustomerDetailView({ profile, transactions, investments, loans }: CustomerDetailViewProps) {
+function CustomerDetailView({
+  profile,
+  transactions,
+  investments,
+  loans,
+  unavailable = ALL_AVAILABLE,
+}: CustomerDetailViewProps) {
   const [user, setUser] = useState(profile.user);
   const [tab, setTab] = useState<Tab>('transactions');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [amountFilters, setAmountFilters] = useState<AmountRangeFilters>(DEFAULT_AMOUNT_RANGE_FILTERS);
+  const [amountFilters, setAmountFilters] = useState<AmountRangeFilters>(
+    DEFAULT_AMOUNT_RANGE_FILTERS,
+  );
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
   const isSuspended = user.status === 'suspended';
 
-  const nonLeaseLoans = useMemo(() => loans.filter((loan) => loan.category !== 'LEASE'), [loans]);
-  const leaseLoans = useMemo(() => loans.filter((loan) => loan.category === 'LEASE'), [loans]);
+  const nonLeaseLoans = useMemo(() => loans.filter((loan) => !isLeaseLoan(loan)), [loans]);
+  const leaseLoans = useMemo(() => loans.filter((loan) => isLeaseLoan(loan)), [loans]);
 
   const tabs = [
     { value: 'transactions' as const, label: 'Transactions', count: transactions.length },
@@ -349,7 +390,10 @@ function CustomerDetailView({ profile, transactions, investments, loans }: Custo
     () =>
       transactions.filter((txn) => {
         const matchesStatus = statusFilter === 'all' || txn.status === statusFilter;
-        const matchesSearch = query.length === 0 || txn.reference.toLowerCase().includes(query) || TYPE_LABEL[txn.type].toLowerCase().includes(query);
+        const matchesSearch =
+          query.length === 0 ||
+          txn.reference.toLowerCase().includes(query) ||
+          TYPE_LABEL[txn.type].toLowerCase().includes(query);
         return matchesStatus && matchesSearch && matchesAmount(txn.amount);
       }),
     [transactions, statusFilter, query, minAmount, maxAmount],
@@ -358,8 +402,12 @@ function CustomerDetailView({ profile, transactions, investments, loans }: Custo
   const filteredInvestments = useMemo(
     () =>
       investments.filter((inv) => {
-        const matchesStatus = statusFilter === 'all' || getInvestmentStatusBucket(inv) === statusFilter;
-        const matchesSearch = query.length === 0 || inv.reference.toLowerCase().includes(query) || inv.product.toLowerCase().includes(query);
+        const matchesStatus =
+          statusFilter === 'all' || getInvestmentStatusBucket(inv) === statusFilter;
+        const matchesSearch =
+          query.length === 0 ||
+          inv.reference.toLowerCase().includes(query) ||
+          inv.product.toLowerCase().includes(query);
         return matchesStatus && matchesSearch && matchesAmount(inv.amount);
       }),
     [investments, statusFilter, query, minAmount, maxAmount],
@@ -378,21 +426,38 @@ function CustomerDetailView({ profile, transactions, investments, loans }: Custo
   const filteredLoans = useMemo(
     () =>
       loanSource.filter((loan) => {
-        const matchesStatus = statusFilter === 'all' || normalizedLoanStatus(loan.status) === statusFilter;
-        const matchesSearch = query.length === 0 || loan.reference.toLowerCase().includes(query) || String(loan.productName ?? loan.product).toLowerCase().includes(query);
+        const matchesStatus =
+          statusFilter === 'all' || normalizedLoanStatus(loan.status) === statusFilter;
+        const matchesSearch =
+          query.length === 0 ||
+          loan.reference.toLowerCase().includes(query) ||
+          String(loan.productName ?? loan.product)
+            .toLowerCase()
+            .includes(query);
         return matchesStatus && matchesSearch && matchesAmount(loan.amount);
       }),
     [loanSource, statusFilter, query, minAmount, maxAmount],
   );
 
-  const activeRowCount = tab === 'transactions' ? filteredTransactions.length : tab === 'investments' ? filteredInvestments.length : filteredLoans.length;
+  const activeRowCount =
+    tab === 'transactions'
+      ? filteredTransactions.length
+      : tab === 'investments'
+        ? filteredInvestments.length
+        : filteredLoans.length;
   const pageCount = Math.max(1, Math.ceil(activeRowCount / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
   const rangeStart = activeRowCount === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
   const rangeEnd = Math.min(currentPage * PAGE_SIZE, activeRowCount);
 
-  const visibleTransactions = filteredTransactions.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-  const visibleInvestments = filteredInvestments.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const visibleTransactions = filteredTransactions.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
+  );
+  const visibleInvestments = filteredInvestments.slice(
+    (currentPage - 1) * PAGE_SIZE,
+    currentPage * PAGE_SIZE,
+  );
   const visibleLoans = filteredLoans.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   function exportActiveTabToCsv() {
@@ -452,12 +517,16 @@ function CustomerDetailView({ profile, transactions, investments, loans }: Custo
     { label: 'Last login', value: formatDateTime(profile.lastLogin) },
   ];
 
-  const headCellClass = 'px-5 py-3 font-body text-[13px] leading-[150%] font-bold uppercase tracking-wide text-[#9E9791]';
+  const headCellClass =
+    'px-5 py-3 font-body text-[13px] leading-[150%] font-bold uppercase tracking-wide text-[#9E9791]';
   const cellClass = 'px-5 py-3 font-body text-[11px] leading-[140%] font-normal text-[#9E9791]';
 
   return (
     <div className="flex flex-col gap-5 px-4 py-4 sm:px-6 lg:px-8 lg:py-5">
-      <Link href="/customers" className="flex w-fit items-center gap-3 font-body text-sm font-semibold text-neutral-400 transition-colors hover:text-ink-strong">
+      <Link
+        href="/customers"
+        className="flex w-fit items-center gap-3 font-body text-sm font-semibold text-neutral-400 transition-colors hover:text-ink-strong"
+      >
         <span className="grid size-9 shrink-0 place-items-center rounded-full border border-neutral-25 bg-base-white text-ink-strong">
           <ArrowLeft size={16} aria-hidden="true" />
         </span>
@@ -467,11 +536,18 @@ function CustomerDetailView({ profile, transactions, investments, loans }: Custo
       <div className="flex flex-col gap-5 rounded-[20px] border border-neutral-25 bg-cream p-5">
         <div className="flex flex-wrap items-center gap-6">
           <div className="flex min-w-0 flex-1 items-center gap-3">
-            <AvatarInitials name={user.name} className="border-[#C1D5F6] bg-[#DDE8FC] text-[#2A4B8D]" />
+            <AvatarInitials
+              name={user.name}
+              className="border-[#C1D5F6] bg-[#DDE8FC] text-[#2A4B8D]"
+            />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="truncate font-display text-xl font-extrabold text-ink-strong">{user.name}</h1>
-                <StatusBadge tone={USER_STATUS_TONE[user.status]}>{USER_STATUS_LABEL[user.status]}</StatusBadge>
+                <h1 className="truncate font-display text-xl font-extrabold text-ink-strong">
+                  {user.name}
+                </h1>
+                <StatusBadge tone={USER_STATUS_TONE[user.status]}>
+                  {USER_STATUS_LABEL[user.status]}
+                </StatusBadge>
               </div>
               <p className="mt-0.5 truncate font-body text-[13px] text-neutral-300">
                 {user.email} · {user.phone} · Customer ID {profile.customerRef}
@@ -480,14 +556,18 @@ function CustomerDetailView({ profile, transactions, investments, loans }: Custo
           </div>
           <div className="flex min-w-[280px] flex-1 items-start gap-3 sm:max-w-[460px]">
             <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 rounded-lg border border-neutral-25 bg-cream-dark p-4.5">
-              <p className="font-body text-[13px] leading-[150%] font-bold text-ink-strong">Account balance</p>
+              <p className="font-body text-[13px] leading-[150%] font-bold text-ink-strong">
+                Account balance
+              </p>
               <p className="font-numeric text-[32px] leading-[125%] font-bold tracking-[-0.32px] text-ink-strong">
                 ₦ {formatNairaParts(profile.accountBalance).whole}
                 <span className="text-2xl leading-[120%] tracking-[-0.36px] text-[#7A7168]">
                   .{formatNairaParts(profile.accountBalance).decimals}
                 </span>
               </p>
-              <p className="font-body text-[11px] leading-[140%] font-medium text-[#7A7168]">Available to spend</p>
+              <p className="font-body text-[11px] leading-[140%] font-medium text-[#7A7168]">
+                Available to spend
+              </p>
             </div>
             <OverflowMenu
               isSuspended={isSuspended}
@@ -510,8 +590,13 @@ function CustomerDetailView({ profile, transactions, investments, loans }: Custo
                 index > 0 && 'lg:border-l lg:border-neutral-25',
               )}
             >
-              <p className="font-body text-[11px] leading-[140%] font-semibold text-neutral-300">{field.label}</p>
-              <p className="mt-2 truncate font-body text-sm font-bold text-ink-strong" title={String(field.value)}>
+              <p className="font-body text-[11px] leading-[140%] font-semibold text-neutral-300">
+                {field.label}
+              </p>
+              <p
+                className="mt-2 truncate font-body text-sm font-bold text-ink-strong"
+                title={String(field.value)}
+              >
                 {field.value}
               </p>
             </div>
@@ -611,6 +696,7 @@ function CustomerDetailView({ profile, transactions, investments, loans }: Custo
         {activeRowCount === 0 ? (
           <CustomerTableEmptyState
             itemLabel={TAB_ITEM_LABEL[tab]}
+            failed={tab === 'lease' ? unavailable.loans : unavailable[tab]}
             search={search}
             onClearSearch={() => {
               setSearch('');
@@ -619,7 +705,7 @@ function CustomerDetailView({ profile, transactions, investments, loans }: Custo
           />
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <div className="max-h-[420px] overflow-auto scrollbar-thin">
               {tab === 'transactions' && (
                 <table className="w-full min-w-[900px] table-fixed border-collapse">
                   <thead>
@@ -637,14 +723,24 @@ function CustomerDetailView({ profile, transactions, investments, loans }: Custo
                       <tr key={txn.id} className="hover:bg-neutral-25/60">
                         <td className="min-w-0 px-5 py-3">
                           <div className="flex min-w-0 items-center gap-3">
-                            <DirectionBadge direction={txn.direction === 'debit' ? 'debit' : 'credit'} iconSize={16} className="size-9" />
+                            <DirectionBadge
+                              direction={txn.direction === 'debit' ? 'debit' : 'credit'}
+                              iconSize={16}
+                              className="size-9"
+                            />
                             <div className="min-w-0">
-                              <p className="truncate font-body text-[13px] leading-[150%] font-semibold text-[#0D0B09]">{txn.customerName}</p>
-                              <p className="truncate font-body text-[11px] leading-[140%] font-normal text-[#9E9791]">{txn.customerEmail}</p>
+                              <p className="truncate font-body text-[13px] leading-[150%] font-semibold text-[#0D0B09]">
+                                {txn.customerName}
+                              </p>
+                              <p className="truncate font-body text-[11px] leading-[140%] font-normal text-[#9E9791]">
+                                {txn.customerEmail}
+                              </p>
                             </div>
                           </div>
                         </td>
-                        <td className={cellClass}>{txn.reference}</td>
+                        <td className={cn(cellClass, 'truncate')} title={txn.reference}>
+                          {txn.reference}
+                        </td>
                         <td className={cn(cellClass, 'font-semibold')}>{TYPE_LABEL[txn.type]}</td>
                         <td
                           className={cn(
@@ -655,7 +751,9 @@ function CustomerDetailView({ profile, transactions, investments, loans }: Custo
                           {formatSignedAmount(txn)}
                         </td>
                         <td className="px-5 py-3">
-                          <StatusBadge tone={TRANSACTION_STATUS_TONE[txn.status]}>{capitalize(txn.status)}</StatusBadge>
+                          <StatusBadge tone={TRANSACTION_STATUS_TONE[txn.status]}>
+                            {capitalize(txn.status)}
+                          </StatusBadge>
                         </td>
                         <td className={cellClass}>{formatDisplayDate(txn.date)}</td>
                       </tr>
@@ -684,20 +782,32 @@ function CustomerDetailView({ profile, transactions, investments, loans }: Custo
                           <div className="flex min-w-0 items-center gap-3">
                             <AvatarInitials name={inv.customerName} size="sm" />
                             <div className="min-w-0">
-                              <p className="truncate font-body text-[13px] leading-[150%] font-semibold text-[#0D0B09]">{inv.customerName}</p>
-                              <p className="truncate font-body text-[11px] leading-[140%] font-normal text-[#9E9791]">{inv.customerEmail}</p>
+                              <p className="truncate font-body text-[13px] leading-[150%] font-semibold text-[#0D0B09]">
+                                {inv.customerName}
+                              </p>
+                              <p className="truncate font-body text-[11px] leading-[140%] font-normal text-[#9E9791]">
+                                {inv.customerEmail}
+                              </p>
                             </div>
                           </div>
                         </td>
-                        <td className={cn(cellClass, 'font-semibold')}>{inv.product}</td>
-                        <td className={cellClass}>{inv.reference}</td>
+                        <td className={cn(cellClass, 'truncate font-semibold')} title={inv.product}>
+                          {inv.product}
+                        </td>
+                        <td className={cn(cellClass, 'truncate')} title={inv.reference}>
+                          {inv.reference}
+                        </td>
                         <td className="px-5 py-3 font-numeric text-[13px] leading-[140%] font-bold text-[#0D0B09] tabular-nums">
                           {formatNaira(inv.amount)}
                         </td>
                         <td className={cellClass}>{inv.rate}</td>
                         <td className={cellClass}>{inv.maturity}</td>
                         <td className="px-5 py-3">
-                          <StatusBadge tone={INVESTMENT_STATUS_TONE[getInvestmentStatusBucket(inv)]}>{INVESTMENT_STATUS_LABEL[getInvestmentStatusBucket(inv)]}</StatusBadge>
+                          <StatusBadge
+                            tone={INVESTMENT_STATUS_TONE[getInvestmentStatusBucket(inv)]}
+                          >
+                            {INVESTMENT_STATUS_LABEL[getInvestmentStatusBucket(inv)]}
+                          </StatusBadge>
                         </td>
                       </tr>
                     ))}
@@ -725,20 +835,33 @@ function CustomerDetailView({ profile, transactions, investments, loans }: Custo
                           <div className="flex min-w-0 items-center gap-3">
                             <AvatarInitials name={loan.customerName} size="sm" />
                             <div className="min-w-0">
-                              <p className="truncate font-body text-[13px] leading-[150%] font-semibold text-[#0D0B09]">{loan.customerName}</p>
-                              <p className="truncate font-body text-[11px] leading-[140%] font-normal text-[#9E9791]">{loan.customerEmail}</p>
+                              <p className="truncate font-body text-[13px] leading-[150%] font-semibold text-[#0D0B09]">
+                                {loan.customerName}
+                              </p>
+                              <p className="truncate font-body text-[11px] leading-[140%] font-normal text-[#9E9791]">
+                                {loan.customerEmail}
+                              </p>
                             </div>
                           </div>
                         </td>
-                        <td className={cn(cellClass, 'font-semibold')}>{loan.productName ?? loan.product}</td>
-                        <td className={cellClass}>{loan.reference}</td>
+                        <td
+                          className={cn(cellClass, 'truncate font-semibold')}
+                          title={String(loan.productName ?? loan.product)}
+                        >
+                          {loan.productName ?? loan.product}
+                        </td>
+                        <td className={cn(cellClass, 'truncate')} title={loan.reference}>
+                          {loan.reference}
+                        </td>
                         <td className="px-5 py-3 font-numeric text-[13px] leading-[140%] font-bold text-[#0D0B09] tabular-nums">
                           {formatNaira(loan.amount)}
                         </td>
                         <td className={cellClass}>{loan.tenor}</td>
                         <td className={cellClass}>{loan.requested}</td>
                         <td className="px-5 py-3">
-                          <StatusBadge tone={LOAN_STATUS_TONE[loan.status]}>{LOAN_STATUS_LABEL[loan.status]}</StatusBadge>
+                          <StatusBadge tone={LOAN_STATUS_TONE[loan.status]}>
+                            {LOAN_STATUS_LABEL[loan.status]}
+                          </StatusBadge>
                         </td>
                       </tr>
                     ))}
@@ -752,7 +875,11 @@ function CustomerDetailView({ profile, transactions, investments, loans }: Custo
                 page={currentPage}
                 pageCount={pageCount}
                 onPageChange={setPage}
-                summary={activeRowCount > 0 ? `Showing ${rangeStart}–${rangeEnd} of ${activeRowCount}` : undefined}
+                summary={
+                  activeRowCount > 0
+                    ? `Showing ${rangeStart}–${rangeEnd} of ${activeRowCount}`
+                    : undefined
+                }
               />
             </div>
           </>

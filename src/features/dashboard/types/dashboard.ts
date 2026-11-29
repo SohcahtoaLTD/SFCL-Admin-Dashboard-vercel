@@ -1,5 +1,7 @@
 export type ChartPeriod = '7 days' | '30 days' | '12 months';
 
+export type ProductVolumeTab = 'investment' | 'loans' | 'lease';
+
 export interface TransactionVolumePoint {
   day: string;
   investment: number;
@@ -14,8 +16,8 @@ export interface DashboardStats {
   activeCustomers: number | null;
   activeLoans: number | null;
   disbursedLoansAmount: number | null;
-  activeLease: number | null;
-  disbursedLeaseAmount: number | null;
+  activeLease?: number | null;
+  disbursedLeaseAmount?: number | null;
   investmentPortfolioTotal: number | null;
   activeSubscriptions: number | null;
 }

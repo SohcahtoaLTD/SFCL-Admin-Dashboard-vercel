@@ -86,3 +86,12 @@ export function getLoanTerms(loan: Loan): LoanTerms {
 export function formatNaira(value: number): string {
   return `₦${value.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
+
+/**
+ * A lease is a loan tagged with the `LEASE` category. Loans without a category fall back to
+ * their product label, so demo and live data are bucketed the same way everywhere.
+ */
+export function isLeaseLoan(loan: Pick<Loan, 'category' | 'product'>): boolean {
+  if (loan.category) return loan.category === 'LEASE';
+  return loan.product === 'Lease';
+}

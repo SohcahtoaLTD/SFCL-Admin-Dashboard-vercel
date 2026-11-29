@@ -1,6 +1,8 @@
+import { cache } from 'react';
 import type {
   AdminUser,
   CustomerListParams,
+  CustomerActivityUnavailable,
   CustomerOverviewSummary,
   CustomerProfile,
   PaginatedCustomers,
@@ -13,9 +15,18 @@ import {
   parseCustomersResponse,
 } from '../mappers';
 import { getInvestments } from '@/features/investments/server';
-import { getDemoLoans } from '@/features/loans/server';
+import {
+  collectAllLoanPages,
+  getDemoLoans,
+  getLoans,
+  isLeaseLoan,
+  isLiveLoansApi,
+} from '@/features/loans/server';
 import { getTransactions } from '@/features/transactions/server';
 import { authenticatedServerFetch } from '@/lib/server/auth-session';
+import type { Investment } from '@/features/investments';
+import type { Loan } from '@/features/loans';
+import type { Transaction } from '@/features/transactions';
 
 /**
  * Seed rows mirror the design inspection. Additional generated records are kept
@@ -174,24 +185,75 @@ export async function getUsers(): Promise<AdminUser[]> {
   return [...customersPage.data, ...admins];
 }
 
-export async function getCustomerActivity(email: string) {
+export interface CustomerActivity {
+  transactions: Transaction[];
+  investments: Investment[];
+  loans: Loan[];
+  /** Sections whose request failed, so the page can say so instead of showing an empty list. */
+  unavailable: CustomerActivityUnavailable;
+}
+
+function logActivityFailure(section: string, result: PromiseSettledResult<unknown>) {
+  if (result.status === 'rejected') {
+    console.error(`[customer-activity] ${section} request failed`, result.reason);
+  }
+}
+
+/**
+ * Cached per request: the customer page and `getCustomerProfile` both need this, and it pages
+ * through every loan, so it must only run once per render.
+ */
+export const getCustomerActivity = cache(async function getCustomerActivity(
+  email: string,
+  userId?: string,
+): Promise<CustomerActivity> {
   const normalizedEmail = email.trim().toLowerCase();
-  const [transactionsPage, investmentsPage, allLoans] = await Promise.all([
+  const [transactionsResult, investmentsResult, loansResult] = await Promise.allSettled([
     getTransactions({ per_page: 100 }),
     getInvestments({ per_page: 100 }),
-    getDemoLoans(),
+    isLiveLoansApi()
+      ? collectAllLoanPages((page, perPage) => getLoans({ page, per_page: perPage }))
+      : Promise.resolve(getDemoLoans()),
   ]);
 
+  const transactions =
+    transactionsResult.status === 'fulfilled'
+      ? transactionsResult.value.data.filter(
+          (item) => item.customerEmail.trim().toLowerCase() === normalizedEmail,
+        )
+      : [];
+
+  const investments =
+    investmentsResult.status === 'fulfilled'
+      ? investmentsResult.value.data.filter(
+          (item) =>
+            item.customerEmail.trim().toLowerCase() === normalizedEmail ||
+            Boolean(userId && item.userId === userId),
+        )
+      : [];
+
+  const loans =
+    loansResult.status === 'fulfilled'
+      ? loansResult.value.filter(
+          (item) => item.customerEmail.trim().toLowerCase() === normalizedEmail,
+        )
+      : [];
+
+  logActivityFailure('transactions', transactionsResult);
+  logActivityFailure('investments', investmentsResult);
+  logActivityFailure('loans', loansResult);
+
   return {
-    transactions: transactionsPage.data.filter(
-      (item) => item.customerEmail.trim().toLowerCase() === normalizedEmail,
-    ),
-    investments: investmentsPage.data.filter(
-      (item) => item.customerEmail.trim().toLowerCase() === normalizedEmail,
-    ),
-    loans: allLoans.filter((item) => item.customerEmail.trim().toLowerCase() === normalizedEmail),
+    transactions,
+    investments,
+    loans,
+    unavailable: {
+      transactions: transactionsResult.status === 'rejected',
+      investments: investmentsResult.status === 'rejected',
+      loans: loansResult.status === 'rejected',
+    },
   };
-}
+});
 
 export async function getCustomerProfile(id: string): Promise<CustomerProfile | null> {
   const users = isLiveUsersApi()
@@ -200,10 +262,10 @@ export async function getCustomerProfile(id: string): Promise<CustomerProfile | 
   const user = users.find((candidate) => candidate.id === id);
   if (!user) return null;
 
-  const { transactions, investments, loans } = await getCustomerActivity(user.email);
+  const { transactions, investments, loans } = await getCustomerActivity(user.email, user.id);
   const numericSuffix = user.id.replace(/\D/g, '').padStart(4, '0');
-  const nonLeaseLoans = loans.filter((loan) => loan.category !== 'LEASE');
-  const leaseLoans = loans.filter((loan) => loan.category === 'LEASE');
+  const nonLeaseLoans = loans.filter((loan) => !isLeaseLoan(loan));
+  const leaseLoans = loans.filter((loan) => isLeaseLoan(loan));
   const isActiveLoanStatus = (loan: (typeof loans)[number]) =>
     loan.status === 'active' || loan.status === 'disbursed';
   const runningInvestments = investments.filter((inv) => inv.status === 'running');

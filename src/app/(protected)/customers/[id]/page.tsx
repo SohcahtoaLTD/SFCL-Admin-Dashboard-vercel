@@ -25,9 +25,21 @@ async function CustomerDetailContent({ params }: { params: Promise<{ id: string 
   const profile = await getCustomerProfile(id);
   if (!profile) notFound();
 
-  const { transactions, investments, loans } = await getCustomerActivity(profile.user.email);
+  // Same arguments as inside getCustomerProfile, so this reuses that request's cached result.
+  const { transactions, investments, loans, unavailable } = await getCustomerActivity(
+    profile.user.email,
+    profile.user.id,
+  );
 
-  return <CustomerDetailView profile={profile} transactions={transactions} investments={investments} loans={loans} />;
+  return (
+    <CustomerDetailView
+      profile={profile}
+      transactions={transactions}
+      investments={investments}
+      loans={loans}
+      unavailable={unavailable}
+    />
+  );
 }
 
 export default function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {

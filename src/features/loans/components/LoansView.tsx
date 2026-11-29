@@ -506,7 +506,7 @@ function LoansView({
               )
             ) : (
               <>
-                <div className="overflow-x-auto">
+                <div className="max-h-[420px] overflow-auto scrollbar-thin">
                   <table className="w-full min-w-[1040px] table-fixed border-collapse">
                     <colgroup>
                       <col className="w-[25%]" />
@@ -627,7 +627,7 @@ function LoansView({
               )
             ) : (
               <>
-                <div className="overflow-x-auto">
+                <div className="max-h-[420px] overflow-auto scrollbar-thin">
                   <table className="w-full min-w-[780px] table-fixed border-collapse">
                     <colgroup>
                       <col className="w-[24%]" />

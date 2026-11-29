@@ -259,7 +259,7 @@ function UsersView({
           )
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <div className="max-h-[420px] overflow-auto scrollbar-thin">
               <table className="w-full min-w-[1120px] table-fixed border-collapse">
                 <colgroup>
                   <col className="w-[36%]" />

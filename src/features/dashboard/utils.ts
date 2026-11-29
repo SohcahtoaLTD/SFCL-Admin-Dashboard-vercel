@@ -1,5 +1,5 @@
 import type { Investment } from '@/features/investments';
-import type { Loan } from '@/features/loans';
+import { isLeaseLoan, type Loan } from '@/features/loans';
 import type { AdminUser } from '@/features/users';
 import type { TransactionVolumeByPeriod, TransactionVolumePoint } from './types/dashboard';
 
@@ -74,7 +74,7 @@ export function summarizeDashboardLoans(loans: Loan[]) {
 
   for (const loan of loans) {
     if (loan.status === 'disbursed' || loan.status === 'active') {
-      if (loan.category === 'LEASE') {
+      if (isLeaseLoan(loan)) {
         activeLease += 1;
         disbursedLeaseAmount += loan.amount;
       } else {
@@ -193,7 +193,11 @@ export function buildTransactionVolumeByPeriod(
 
   const MS_PER_DAY = 86_400_000;
 
-  function addToBuckets(dateValue: string | undefined | null, amount: number, field: 'investment' | 'loans' | 'lease') {
+  function addToBuckets(
+    dateValue: string | undefined | null,
+    amount: number,
+    field: 'investment' | 'loans' | 'lease',
+  ) {
     const parsed = parseDisplayDate(dateValue);
     if (!parsed) return;
 
@@ -219,7 +223,7 @@ export function buildTransactionVolumeByPeriod(
   }
 
   for (const loan of loans) {
-    addToBuckets(loan.requested, loan.amount, loan.category === 'LEASE' ? 'lease' : 'loans');
+    addToBuckets(loan.requested, loan.amount, isLeaseLoan(loan) ? 'lease' : 'loans');
   }
 
   return {

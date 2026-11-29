@@ -7,3 +7,5 @@ export {
   getStatementRequests,
   isLiveLoansApi,
 } from './actions/loans';
+export { collectAllLoanPages } from './mappers';
+export { isLeaseLoan } from './utils';
