@@ -2,6 +2,14 @@ import { createHash, createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { backendFetch, canonicalString } from './backend-fetch';
 
+const requestHeaders = vi.hoisted(() => ({ current: null as Headers | null }));
+vi.mock('next/headers', () => ({
+  headers: async () => {
+    if (!requestHeaders.current) throw new Error('`headers` was called outside a request scope');
+    return requestHeaders.current;
+  },
+}));
+
 const KEY = 'k'.repeat(40);
 const NOW_MS = 1_800_000_000_000;
 
@@ -22,6 +30,7 @@ describe('backendFetch', () => {
     vi.stubEnv('SFCL_API_SIGNING_KEY', KEY);
   });
   afterEach(() => {
+    requestHeaders.current = null;
     vi.useRealTimers();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
@@ -160,5 +169,54 @@ describe('backendFetch', () => {
         bodyHash: 'h',
       }),
     ).toBe('SFCL-HMAC-SHA256-v1\nadmin\nGET\n/api/x?y=1\n1\nn\n\nh');
+  });
+
+  it("signs the current request's visitor IP when the caller passes none (page renders, refresh)", async () => {
+    // 172.64.x is a Cloudflare edge, so CF-Connecting-IP names the visitor.
+    requestHeaders.current = new Headers({
+      'x-real-ip': '172.64.10.20',
+      'cf-connecting-ip': '102.89.7.8',
+    });
+    await backendFetch(new URL('https://api.example.test/api/loans?page=1'));
+
+    const h = sentHeaders();
+    expect(h['X-SFCL-Client-Ip']).toBe('102.89.7.8');
+    expect(h['X-SFCL-Signature']).toBe(
+      expectedSignature([
+        'SFCL-HMAC-SHA256-v1',
+        'admin',
+        'GET',
+        '/api/loans?page=1',
+        h['X-SFCL-Timestamp']!,
+        h['X-SFCL-Nonce']!,
+        '102.89.7.8',
+        sha(''),
+      ]),
+    );
+  });
+
+  it('ignores CF-Connecting-IP when the request did not come through Cloudflare', async () => {
+    requestHeaders.current = new Headers({
+      'x-real-ip': '102.89.1.2',
+      'cf-connecting-ip': '1.2.3.4',
+    });
+    await backendFetch(new URL('https://api.example.test/api/loans'));
+
+    expect(sentHeaders()['X-SFCL-Client-Ip']).toBe('102.89.1.2');
+  });
+
+  it('prefers the IP the caller passed over the current request', async () => {
+    requestHeaders.current = new Headers({ 'x-real-ip': '102.89.1.2' });
+    await backendFetch(new URL('https://api.example.test/api/loans'), {
+      headers: { 'X-SFCL-Client-Ip': '102.89.9.9' },
+    });
+
+    expect(sentHeaders()['X-SFCL-Client-Ip']).toBe('102.89.9.9');
+  });
+
+  it('sends no visitor IP outside a request', async () => {
+    await backendFetch(new URL('https://api.example.test/api/health'));
+
+    expect(sentHeaders()['X-SFCL-Client-Ip']).toBeUndefined();
   });
 });

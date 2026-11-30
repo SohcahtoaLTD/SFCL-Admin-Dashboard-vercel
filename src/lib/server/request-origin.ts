@@ -1,4 +1,5 @@
 import 'server-only';
+import { headers } from 'next/headers';
 import { BlockList, isIP } from 'node:net';
 
 /**
@@ -93,13 +94,30 @@ function parseIp(value: string | null | undefined): { ip: string; family: 'ipv4'
  * to Vercel. If that peer is a Cloudflare edge, the visitor is behind it.
  */
 export function clientIp(request: Request): string | null {
+  return clientIpFromHeaders(request.headers);
+}
+
+export function clientIpFromHeaders(requestHeaders: Headers): string | null {
   const peer =
-    parseIp(request.headers.get('x-real-ip')) ?? parseIp(request.headers.get('x-forwarded-for'));
+    parseIp(requestHeaders.get('x-real-ip')) ?? parseIp(requestHeaders.get('x-forwarded-for'));
   if (!peer) return null;
   if (cloudflareEdges.check(peer.ip, peer.family)) {
-    return parseIp(request.headers.get('cf-connecting-ip'))?.ip ?? null;
+    return parseIp(requestHeaders.get('cf-connecting-ip'))?.ip ?? null;
   }
   return peer.ip;
+}
+
+/**
+ * The visitor's IP for the request being handled, for calls made while rendering a page or
+ * from a server action (token refresh, logout, every server-rendered API read). Outside a
+ * request, such as at build time, there is no visitor, so this returns null.
+ */
+export async function currentRequestClientIp(): Promise<string | null> {
+  try {
+    return clientIpFromHeaders(await headers());
+  } catch {
+    return null;
+  }
 }
 
 /**

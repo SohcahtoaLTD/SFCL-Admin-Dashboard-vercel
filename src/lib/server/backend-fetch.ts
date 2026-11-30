@@ -1,7 +1,7 @@
 import 'server-only';
 import { getCloudflareAccessHeaders } from '@/lib/server/cloudflare-access';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { CLIENT_IP_HEADER } from '@/lib/server/request-origin';
+import { CLIENT_IP_HEADER, currentRequestClientIp } from '@/lib/server/request-origin';
 
 /**
  * Every call from this server to the SFCL API goes through `backendFetch`. It
@@ -115,8 +115,8 @@ function takeHeader(headers: Record<string, string>, name: string): string | und
 }
 
 /**
- * `fetch` to the SFCL API with the signature, the visitor IP (when the caller
- * set `X-SFCL-Client-Ip`, see `clientAddressHeaders`) and the Cloudflare Access
+ * `fetch` to the SFCL API with the signature, the visitor IP (`X-SFCL-Client-Ip` from
+ * the caller, see `clientAddressHeaders`, or else from the current request) and the Cloudflare Access
  * service token (environments whose API is behind Access).
  */
 export async function backendFetch(url: URL, init: RequestInit = {}): Promise<Response> {
@@ -124,7 +124,11 @@ export async function backendFetch(url: URL, init: RequestInit = {}): Promise<Re
   for (const [name, value] of Object.entries(getCloudflareAccessHeaders())) {
     setHeader(headers, name, value);
   }
-  const clientIp = takeHeader(headers, CLIENT_IP_HEADER)?.trim() ?? '';
+  // A caller that has the incoming Request passes the IP itself; everything else (page
+  // renders, token refresh, logout) reads it from the request being handled. Without this
+  // every staff member would reach the API as Vercel's address and share one rate limit.
+  const clientIp =
+    takeHeader(headers, CLIENT_IP_HEADER)?.trim() || (await currentRequestClientIp()) || '';
 
   const key = signingKey();
   if (key) {
