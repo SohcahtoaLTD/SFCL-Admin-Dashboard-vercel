@@ -435,14 +435,14 @@ export async function hasServerSession(): Promise<boolean> {
 }
 
 /**
- * The backend's access token carries no user id claim, so the session user is
- * resolved from `GET /api/user/user/me`. Use this, never a browser-supplied id,
- * wherever the backend expects the owner in a request body.
+ * The backend's access token carries no user id claim, so the signed-in admin
+ * is resolved from `GET /api/user/admin/me`. Use this, never a browser-supplied
+ * id, wherever the backend expects the staff member in a request body.
  */
 export type ServerUserLookup = { ok: true; id: string } | { ok: false; status: number };
 
 export async function getServerUserId(): Promise<ServerUserLookup> {
-  const response = await authenticatedServerFetch('/api/user/user/me');
+  const response = await authenticatedServerFetch('/api/user/admin/me');
   // Keep session failures (401) and transient refresh failures (503) intact so
   // callers report them as such rather than as a bad request.
   if (!response.ok) return { ok: false, status: response.status };
@@ -454,16 +454,33 @@ export async function getServerUserId(): Promise<ServerUserLookup> {
   }
   const data = (body as { data?: unknown } | null)?.data;
   const user = (data as { data?: unknown } | undefined)?.data ?? data;
-  const id = (user as { id?: unknown } | undefined)?.id;
-  return typeof id === 'string' && id.trim()
-    ? { ok: true, id: id.trim() }
-    : { ok: false, status: 502 };
+  const record = user as { staffId?: unknown; id?: unknown } | undefined;
+  const id =
+    typeof record?.staffId === 'string' && record.staffId.trim()
+      ? record.staffId
+      : typeof record?.id === 'string'
+        ? record.id
+        : '';
+  return id.trim() ? { ok: true, id: id.trim() } : { ok: false, status: 502 };
 }
 
 export interface ServerUserProfile {
   firstName: string;
   fullName: string;
   role: string;
+  userType: string;
+  permissions: string[];
+}
+
+export function isSuperAdmin(profile: Pick<ServerUserProfile, 'userType'>): boolean {
+  return profile.userType.toUpperCase() === 'SUPER_ADMIN';
+}
+
+export function canChangeCustomerStatus(
+  profile: Pick<ServerUserProfile, 'userType' | 'permissions'>,
+): boolean {
+  if (isSuperAdmin(profile)) return true;
+  return profile.permissions.includes('customer:status:change');
 }
 
 function readStringField(record: Record<string, unknown>, keys: string[]): string {
@@ -477,9 +494,9 @@ function readStringField(record: Record<string, unknown>, keys: string[]): strin
 }
 
 function readCurrentUserRole(record: Record<string, unknown>): string {
-  const roles = record.roles;
-  if (roles && typeof roles === 'object' && !Array.isArray(roles)) {
-    const roleName = readStringField(roles as Record<string, unknown>, ['name']);
+  const roleObj = record.role ?? record.roles;
+  if (roleObj && typeof roleObj === 'object' && !Array.isArray(roleObj)) {
+    const roleName = readStringField(roleObj as Record<string, unknown>, ['name']);
     if (roleName) return roleName;
   }
 
@@ -488,36 +505,49 @@ function readCurrentUserRole(record: Record<string, unknown>): string {
   if (rawRole.toUpperCase() === 'ADMIN' || rawRole.toUpperCase() === 'SUPER_ADMIN') {
     return rawRole.toUpperCase() === 'SUPER_ADMIN' ? 'Super Admin' : 'Admin';
   }
+  if (rawRole.toUpperCase() === 'STAFF') return 'Staff';
   return rawRole;
 }
 
+const EMPTY_SERVER_PROFILE: ServerUserProfile = {
+  firstName: '',
+  fullName: '',
+  role: '',
+  userType: '',
+  permissions: [],
+};
+
 /**
- * Resolves the signed-in user's display name and role from `GET /api/user/user/me`.
- * Returns empty strings when the endpoint or fields are unavailable.
+ * Resolves the signed-in admin's display name, role, user_type, and permissions
+ * from `GET /api/user/admin/me`. Returns empty values when unavailable.
  */
 export async function getCurrentUserProfile(): Promise<ServerUserProfile> {
   try {
-    const response = await authenticatedServerFetch('/api/user/user/me');
-    if (!response.ok) return { firstName: '', fullName: '', role: '' };
+    const response = await authenticatedServerFetch('/api/user/admin/me');
+    if (!response.ok) return EMPTY_SERVER_PROFILE;
 
     const body: unknown = await response.json();
     const data = (body as { data?: unknown } | null)?.data;
     const rawUser = (data as { data?: unknown } | undefined)?.data ?? data ?? body;
     if (!rawUser || typeof rawUser !== 'object' || Array.isArray(rawUser)) {
-      return { firstName: '', fullName: '', role: '' };
+      return EMPTY_SERVER_PROFILE;
     }
 
     const record = rawUser as Record<string, unknown>;
-    const explicitFirst = readStringField(record, ['first_name', 'firstName', 'staffFirstName']);
-    const explicitLast = readStringField(record, ['last_name', 'lastName', 'staffLastName']);
+    const explicitFirst = readStringField(record, ['staffFirstName', 'first_name', 'firstName']);
+    const explicitLast = readStringField(record, ['staffLastName', 'last_name', 'lastName']);
     const explicitFull = readStringField(record, ['fullName', 'full_name', 'name']);
 
     const fullName = [explicitFirst, explicitLast].filter(Boolean).join(' ') || explicitFull;
     const firstName = explicitFirst || (explicitFull ? (explicitFull.split(/\s+/)[0] ?? '') : '');
     const role = readCurrentUserRole(record);
+    const userType = readStringField(record, ['user_type']).toUpperCase();
+    const permissions = Array.isArray(record.permissions)
+      ? record.permissions.filter((item): item is string => typeof item === 'string')
+      : [];
 
-    return { firstName, fullName, role };
+    return { firstName, fullName, role, userType, permissions };
   } catch {
-    return { firstName: '', fullName: '', role: '' };
+    return EMPTY_SERVER_PROFILE;
   }
 }

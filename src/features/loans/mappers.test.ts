@@ -9,6 +9,7 @@ import {
   normalizeLoanStatus,
   parseIssuedLoanDocumentsResponse,
   parseLoanDetailResponse,
+  parseLoansReportResponse,
   parseLoansResponse,
   parseLoansSummaryResponse,
   parseLoanStatementRequestsResponse,
@@ -369,6 +370,69 @@ describe('loan statement & document mappers', () => {
     expect(loan.status).toBe('pending');
   });
 
+  it('parses loan details object for individual lease, corporate lease, and employment loans', () => {
+    const individualLease = parseLoanDetailResponse({
+      success: true,
+      data: {
+        ...SAMPLE_LOAN_DTO,
+        loanType: 'FINANCE_LEASE',
+        details: {
+          kind: 'OTHER_INCOME',
+          required: false,
+          applicantType: 'INDIVIDUAL',
+          business: null,
+          employment: null,
+          otherIncome: {
+            monthlyRevenue: 'BELOW 500K',
+            averageMonthlyTurnover: 250000,
+            existingObligations: 'YES',
+          },
+        },
+      },
+    });
+    expect(individualLease.details).toEqual({
+      kind: 'OTHER_INCOME',
+      required: false,
+      applicantType: 'INDIVIDUAL',
+      business: null,
+      employment: null,
+      otherIncome: {
+        monthlyRevenue: 'BELOW 500K',
+        averageMonthlyTurnover: 250000,
+        existingObligations: 'YES',
+      },
+    });
+
+    const employmentLoan = parseLoanDetailResponse({
+      success: true,
+      data: {
+        ...SAMPLE_LOAN_DTO,
+        loanType: 'PERSONAL',
+        details: {
+          kind: 'EMPLOYMENT',
+          required: true,
+          applicantType: null,
+          business: null,
+          employment: {
+            employerName: 'Acme Corp Ltd',
+            jobTitle: 'Analyst',
+            employmentType: 'FULL_TIME',
+            monthlyNetSalary: 350000,
+          },
+          otherIncome: {
+            monthlyRevenue: 'BETWEEN 500K TO 2M',
+            averageMonthlyTurnover: 600000,
+            existingObligations: 'NO',
+          },
+        },
+      },
+    });
+    expect(employmentLoan.details?.kind).toBe('EMPLOYMENT');
+    expect(employmentLoan.details?.employment?.employerName).toBe('Acme Corp Ltd');
+    expect(employmentLoan.details?.employment?.monthlyNetSalary).toBe(350000);
+    expect(employmentLoan.details?.otherIncome?.averageMonthlyTurnover).toBe(600000);
+  });
+
   it('computes loan card summary from a list of loans', () => {
     const loans: Loan[] = [
       {
@@ -503,5 +567,58 @@ describe('loan statement & document mappers', () => {
       { page: 3, perPage: 100 },
     ]);
     expect(all.map((item) => item.id)).toEqual(['loan-1', 'loan-2', 'loan-3']);
+  });
+
+  it('parses GET /api/user/admin/reports/loans response envelope', () => {
+    const summary = parseLoansReportResponse({
+      success: true,
+      data: {
+        categories: [
+          {
+            category: 'PERSONAL',
+            totalApplications: 47,
+            inReview: 10,
+            active: 30,
+            activeAmount: 150000000,
+            byStatus: { DISBURSED: 30, PENDING: 10, CLOSED: 7 },
+          },
+          {
+            category: 'LEASE',
+            totalApplications: 25,
+            inReview: 4,
+            active: 21,
+            activeAmount: 195200000,
+            byStatus: { DISBURSED: 21, UNDER_REVIEW: 4 },
+          },
+        ],
+        byLoanType: [
+          { loanType: 'PERSONAL', category: 'PERSONAL', totalApplications: 47, inReview: 10, active: 30, activeAmount: 150000000 },
+          { loanType: 'FINANCE_LEASE', category: 'LEASE', totalApplications: 25, inReview: 4, active: 21, activeAmount: 195200000 },
+        ],
+        totals: { totalApplications: 106, inReview: 19, statementRequests: 28 },
+      },
+    });
+
+    expect(summary.totalApplications).toBe(106);
+    expect(summary.inReviewCount).toBe(19);
+    expect(summary.statusCounts.DISBURSED).toBe(51);
+    expect(summary.statusCounts.PENDING).toBe(10);
+    expect(summary.statusCounts.UNDER_REVIEW).toBe(4);
+    expect(summary.categories).toEqual([
+      {
+        category: 'PERSONAL',
+        title: 'Personal Loans',
+        totalApplications: 47,
+        productCount: 1,
+        inReviewCount: 10,
+      },
+      {
+        category: 'LEASE',
+        title: 'Lease',
+        totalApplications: 25,
+        productCount: 1,
+        inReviewCount: 4,
+      },
+    ]);
   });
 });

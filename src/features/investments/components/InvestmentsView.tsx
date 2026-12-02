@@ -128,6 +128,7 @@ function InvestmentsView({
     setPage,
     pageCount,
     totalCount,
+    filteredRows,
     visibleRows,
     startItem,
     endItem,
@@ -148,6 +149,9 @@ function InvestmentsView({
     search.trim() !== '' ||
     statusBucket !== 'all' ||
     product !== 'all' ||
+    filters.dateRange !== 'all' ||
+    filters.product !== 'all' ||
+    filters.tenor !== 'all' ||
     filters.subscriptionAmount !== '' ||
     filters.accruedInterest !== '';
   const isUnfilteredEmpty = !initialError && visibleRows.length === 0 && !hasActiveFilters;
@@ -220,11 +224,17 @@ function InvestmentsView({
                   className="min-w-0 flex-1 bg-transparent font-body text-sm outline-none placeholder:text-neutral-300"
                 />
               </label>
-              <InvestmentsFilterPanel filters={filters} onApply={setFilters} />
+              <InvestmentsFilterPanel
+                filters={{ ...filters, product }}
+                onApply={(next) => {
+                  setProduct(next.product);
+                  setFilters(next);
+                }}
+              />
               <button
                 type="button"
-                onClick={() => exportInvestmentsToCsv(visibleRows)}
-                disabled={visibleRows.length === 0}
+                onClick={() => exportInvestmentsToCsv(filteredRows)}
+                disabled={filteredRows.length === 0}
                 className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-neutral-50 bg-white px-4 font-body text-sm font-bold text-ink-strong hover:bg-cream-dark disabled:pointer-events-none disabled:opacity-50"
               >
                 <Image src="/export-csv.svg" alt="" width={16} height={16} />
@@ -283,7 +293,7 @@ function InvestmentsView({
                   <col className="w-[10%]" />
                   <col className="w-[9%]" />
                 </colgroup>
-                <thead>
+                <thead className="sticky top-0 z-10 bg-cream">
                   <tr className="border-b border-neutral-25 text-left">
                     <th className="px-5 py-3 font-body text-[13px] leading-[150%] font-bold uppercase tracking-wide text-[#9E9791]">
                       Customer

@@ -9,6 +9,9 @@ export interface AdminUser {
   phone: string;
   role: UserRole;
   status: UserStatus;
+  rawStatus?: string;
+  frozenByCustomer?: boolean;
+  frozenAt?: string | null;
   tier?: string | null;
   walletBalance?: number | null;
   /** ISO 8601 timestamp. */
@@ -122,4 +125,32 @@ export interface CustomerActivityUnavailable {
   transactions: boolean;
   investments: boolean;
   loans: boolean;
+}
+
+export interface CustomerTabPage<T> {
+  items: T[];
+  page: number;
+  perPage: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface CustomerStatusHistoryItem {
+  id: string;
+  oldStatus: string;
+  newStatus: string;
+  reason: string;
+  changedBy: string;
+  changedAt: string;
+}
+
+export interface UnfreezeCustomerResult {
+  id: string;
+  userId: string;
+  fromStatus: string;
+  toStatus: string;
+  reason: string;
+  changedBy: string;
+  changedByEmail: string | null;
+  createdAt: string;
 }

@@ -73,6 +73,7 @@ export function useInvestmentsTable({ investments }: UseInvestmentsTableOptions)
     setPage,
     pageCount,
     totalCount: filtered.length,
+    filteredRows: filtered,
     visibleRows,
     startItem,
     endItem,

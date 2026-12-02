@@ -3,8 +3,12 @@ import 'server-only';
 export {
   getAdminUsers,
   getCustomerActivity,
+  getCustomerInvestmentsTab,
+  getCustomerLoansTab,
   getCustomerOverviewSummary,
   getCustomerProfile,
+  getCustomerStatusHistory,
+  getCustomerTransactionsTab,
   getCustomers,
   getUsers,
   isLiveUsersApi,

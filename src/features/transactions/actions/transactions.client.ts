@@ -1,8 +1,9 @@
 'use client';
 
 import { notifyAuthenticationFailure } from '@/lib/auth-session-client';
+import { COLLECTION_PAGE_SIZE, collectPages, type CollectedRows } from '@/lib/collect-pages';
 import { buildTransactionQueryString, parseTransactionsResponse } from '../mappers';
-import type { PaginatedTransactions, TransactionListParams } from '../types/transaction';
+import type { PaginatedTransactions, Transaction, TransactionListParams } from '../types/transaction';
 
 const BFF_TRANSACTIONS_PATH = '/api/authenticated/api/transactions/transaction';
 
@@ -41,4 +42,26 @@ export async function fetchTransactionsClient(
   }
 
   return parseTransactionsResponse(payload, params.page, params.per_page);
+}
+
+/**
+ * Fetches the pages of transactions matching server-side filters (`transaction_type`,
+ * `transaction_status`, `startDate`, `endDate`) so client-side search and panel
+ * filters operate on the matching dataset instead of a single page. Stops after
+ * `MAX_COLLECTION_PAGES` pages and says so with `truncated`.
+ */
+export async function fetchAllTransactionsClient(
+  params: Omit<TransactionListParams, 'page' | 'per_page'> = {},
+  signal?: AbortSignal,
+): Promise<CollectedRows<Transaction>> {
+  return collectPages(
+    async (page) => {
+      const result = await fetchTransactionsClient(
+        { ...params, page, per_page: COLLECTION_PAGE_SIZE },
+        signal,
+      );
+      return { items: result.data, lastPage: result.meta.last_page };
+    },
+    { signal },
+  );
 }

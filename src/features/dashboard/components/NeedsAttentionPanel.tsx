@@ -34,7 +34,7 @@ function NeedsAttentionPanel({ counts }: { counts: NeedsAttentionCounts }) {
         'incomplete registrations',
       ),
       subtitle: "Customers who didn't finish sign-up",
-      href: '/users',
+      href: '/customers',
       iconSrc: '/registration-need-attention.svg',
     },
     {

@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
+import { connection } from 'next/server';
 import {
   DEFAULT_LOANS_PER_PAGE,
   LoansView,
@@ -51,6 +52,7 @@ async function LoansContent({
 }: {
   initialViewMode: 'applications' | 'statement-requests';
 }) {
+  await connection();
   const isLiveApi = isLiveLoansApi();
   const mockLoans = isLiveApi ? undefined : getDemoLoans();
 
@@ -58,15 +60,22 @@ async function LoansContent({
   let initialSummary = EMPTY_SUMMARY;
   let initialError: string | null = null;
 
-  try {
-    const [loansResult, summaryResult] = await Promise.all([
-      getLoans({ page: 1, per_page: DEFAULT_LOANS_PER_PAGE }),
-      getLoansSummary(),
-    ]);
-    initialData = loansResult;
-    initialSummary = summaryResult;
-  } catch (err: unknown) {
-    initialError = err instanceof Error ? err.message : 'Unable to load loans. Please try again.';
+  const [loansResult, summaryResult] = await Promise.allSettled([
+    getLoans({ page: 1, per_page: DEFAULT_LOANS_PER_PAGE }),
+    getLoansSummary(),
+  ]);
+
+  if (loansResult.status === 'fulfilled') {
+    initialData = loansResult.value;
+  } else {
+    initialError =
+      loansResult.reason instanceof Error
+        ? loansResult.reason.message
+        : 'Unable to load loans. Please try again.';
+  }
+
+  if (summaryResult.status === 'fulfilled') {
+    initialSummary = summaryResult.value;
   }
 
   return (

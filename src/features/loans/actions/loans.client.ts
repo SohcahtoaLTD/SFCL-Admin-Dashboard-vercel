@@ -1,14 +1,14 @@
 'use client';
 
 import { notifyAuthenticationFailure } from '@/lib/auth-session-client';
+import { COLLECTION_PAGE_SIZE, collectPages, type CollectedRows } from '@/lib/collect-pages';
 import {
   buildLoanQueryString,
-  buildLoanSummary,
   buildStatementRequestsQueryString,
-  collectAllLoanPages,
   mapLoanDto,
   parseIssuedLoanDocumentsResponse,
   parseLoanDetailResponse,
+  parseLoansReportResponse,
   parseLoansResponse,
   parseLoanStatementRequestsResponse,
   parsePresignLoanDocumentResponse,
@@ -33,6 +33,7 @@ import type {
 } from '../types/loan';
 
 const BFF_LOANS_PATH = '/api/authenticated/api/loans';
+const BFF_LOANS_REPORT_PATH = '/api/authenticated/api/user/admin/reports/loans';
 const BFF_STATEMENT_REQUESTS_PATH = '/api/authenticated/api/loans/admin/statement-requests';
 const BFF_DOCUMENTS_PRESIGN_PATH = '/api/authenticated/api/loans/documents/presign';
 const BFF_DOCUMENTS_UPLOAD_PATH = '/api/authenticated/api/loans/documents/upload';
@@ -44,13 +45,29 @@ function safeClientErrorMessage(status: number, resource: string): string {
 }
 
 /**
- * Computes admin loans summary (category cards & tab counts) from the list of loans.
+ * Fetches admin loans summary (category cards & tab counts) from `GET /api/user/admin/reports/loans`.
  */
 export async function fetchLoansSummaryClient(signal?: AbortSignal): Promise<LoanSummary> {
-  const allLoans = await collectAllLoanPages((page, perPage) =>
-    fetchLoansClient({ page, per_page: perPage }, signal),
-  );
-  return buildLoanSummary(allLoans);
+  const response = await fetch(BFF_LOANS_REPORT_PATH, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+    signal,
+  });
+
+  if (!response.ok) {
+    if (response.status === 401) notifyAuthenticationFailure();
+    throw new Error(safeClientErrorMessage(response.status, 'loans summary'));
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error('Unable to load loans summary. Please try again.');
+  }
+
+  return parseLoansReportResponse(payload);
 }
 
 /**
@@ -82,6 +99,24 @@ export async function fetchLoansClient(
   }
 
   return parseLoansResponse(payload, params.page, params.per_page);
+}
+
+/**
+ * Fetches the pages of loans matching server-side filters (`category`, `status`)
+ * so client-side search operates across the matching dataset. Stops after
+ * `MAX_COLLECTION_PAGES` pages and says so with `truncated`.
+ */
+export async function fetchAllLoansClient(
+  params: Omit<LoanListParams, 'page' | 'per_page'> = {},
+  signal?: AbortSignal,
+): Promise<CollectedRows<Loan>> {
+  return collectPages(
+    async (page) => {
+      const result = await fetchLoansClient({ ...params, page, per_page: COLLECTION_PAGE_SIZE }, signal);
+      return { items: result.data, lastPage: result.meta.lastPage };
+    },
+    { signal },
+  );
 }
 
 async function readErrorMessage(response: Response, fallback: string): Promise<string> {
@@ -228,6 +263,27 @@ export async function fetchStatementRequestsClient(
     signal,
   );
   return parseStatementRequestsResponse(payload, params.page, params.per_page);
+}
+
+/**
+ * Fetches the pages of statement requests for a given status so client-side
+ * search operates across the queue rather than a single server page. Stops after
+ * `MAX_COLLECTION_PAGES` pages and says so with `truncated`.
+ */
+export async function fetchAllStatementRequestsClient(
+  status: StatementRequestsParams['status'],
+  signal?: AbortSignal,
+): Promise<CollectedRows<LoanStatementRequest>> {
+  return collectPages(
+    async (page) => {
+      const result = await fetchStatementRequestsClient(
+        { status, page, per_page: COLLECTION_PAGE_SIZE },
+        signal,
+      );
+      return { items: result.data, lastPage: result.meta.lastPage };
+    },
+    { signal },
+  );
 }
 
 /** Fetches statement requests for a single loan (`GET /api/loans/:id/statement-requests`). */

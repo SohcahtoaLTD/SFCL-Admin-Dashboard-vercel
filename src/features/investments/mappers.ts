@@ -5,6 +5,7 @@ import type {
   InvestmentInterestDto,
   InvestmentListParams,
   InvestmentPaginationMeta,
+  InvestmentProductSummary,
   InvestmentStatus,
   InvestmentSubscriptionDto,
   PaginatedInvestments,
@@ -223,4 +224,46 @@ export function parseInvestmentsResponse(
   }
 
   throw new Error('Unable to load investments. Please try again.');
+}
+
+function toCount(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+  }
+  return 0;
+}
+
+/** Parses `{ success, data }` from `GET /api/user/admin/reports/investments`. */
+export function parseInvestmentsReportResponse(payload: unknown): InvestmentProductSummary[] {
+  if (!isRecord(payload)) {
+    throw new Error('Unable to load investments summary. Please try again.');
+  }
+
+  let data: Record<string, unknown> = payload;
+  while (isRecord(data.data)) {
+    data = data.data;
+  }
+  const rawProducts = Array.isArray(data.products) ? data.products : [];
+
+  return rawProducts
+    .filter(isRecord)
+    .map((item) => {
+      const product =
+        typeof item.productName === 'string' && item.productName.trim()
+          ? item.productName.trim()
+          : '';
+      if (!product) return null;
+
+      return {
+        product,
+        ...(typeof item.productId === 'string' && item.productId.trim()
+          ? { productRef: item.productId.trim() }
+          : {}),
+        totalAmount: toCount(item.runningBalance ?? item.runningPrincipal),
+        count: toCount(item.running ?? item.subscriptions),
+      };
+    })
+    .filter((item): item is InvestmentProductSummary => item !== null);
 }

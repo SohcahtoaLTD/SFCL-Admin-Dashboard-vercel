@@ -1,9 +1,21 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { connection } from 'next/server';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CustomerDetailView } from '@/features/users';
-import { getCustomerActivity, getCustomerProfile } from '@/features/users/server';
+import {
+  getCustomerInvestmentsTab,
+  getCustomerLoansTab,
+  getCustomerProfile,
+  getCustomerStatusHistory,
+  getCustomerTransactionsTab,
+} from '@/features/users/server';
+import {
+  canChangeCustomerStatus,
+  getCurrentUserProfile,
+  isSuperAdmin,
+} from '@/lib/server/auth-session';
 
 export const metadata: Metadata = {
   title: 'Customer',
@@ -21,23 +33,40 @@ function CustomerDetailFallback() {
 }
 
 async function CustomerDetailContent({ params }: { params: Promise<{ id: string }> }) {
+  await connection();
   const { id } = await params;
-  const profile = await getCustomerProfile(id);
+  const [profile, adminProfile] = await Promise.all([
+    getCustomerProfile(id),
+    getCurrentUserProfile(),
+  ]);
   if (!profile) notFound();
 
-  // Same arguments as inside getCustomerProfile, so this reuses that request's cached result.
-  const { transactions, investments, loans, unavailable } = await getCustomerActivity(
-    profile.user.email,
-    profile.user.id,
-  );
+  const customerSummary = { name: profile.user.name, email: profile.user.email };
+  const [transactionsPage, investmentsPage, loansPage, leasePage, statusHistory] =
+    await Promise.all([
+      getCustomerTransactionsTab(id, customerSummary, { page: 1, per_page: 10 }),
+      getCustomerInvestmentsTab(id, { id, ...customerSummary }, { page: 1, per_page: 10 }),
+      getCustomerLoansTab(id, 'loan', customerSummary, { page: 1, per_page: 10 }),
+      getCustomerLoansTab(id, 'lease', customerSummary, { page: 1, per_page: 10 }),
+      getCustomerStatusHistory(id),
+    ]);
 
   return (
     <CustomerDetailView
       profile={profile}
-      transactions={transactions}
-      investments={investments}
-      loans={loans}
-      unavailable={unavailable}
+      transactions={transactionsPage.items}
+      investments={investmentsPage.items}
+      loans={loansPage.items}
+      leaseLoans={leasePage.items}
+      initialTabPages={{
+        transactions: transactionsPage,
+        investments: investmentsPage,
+        loans: loansPage,
+        lease: leasePage,
+      }}
+      canChangeStatus={canChangeCustomerStatus(adminProfile)}
+      isSuperAdmin={isSuperAdmin(adminProfile)}
+      initialStatusHistory={statusHistory}
     />
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import Image from 'next/image';
 import { toast } from 'sonner';
 import { SearchNormal1 } from 'iconsax-reactjs';
@@ -9,6 +9,7 @@ import { AvatarInitials } from '@/components/ui/avatar-initials';
 import { Button } from '@/components/ui/button';
 import { CategoryTabs, type CategoryTab } from '@/components/ui/category-tabs';
 import { EmptyState, emptyStateActionVariants } from '@/components/ui/empty-state';
+import { CollectionLimitNotice } from '@/components/ui/collection-limit-notice';
 import { ErrorState } from '@/components/ui/error-state';
 import { Pagination } from '@/components/ui/pagination';
 import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
@@ -17,6 +18,7 @@ import { fetchLoanByIdClient } from '../actions/loans.client';
 import { exportLoansToCsv } from '../export';
 import { useStatementRequests } from '../hooks/useStatementRequests';
 import {
+  DEFAULT_LOAN_ADVANCED_FILTERS,
   useLoansTable,
   type LoanCategoryFilter,
   type LoanStatusFilter,
@@ -268,6 +270,8 @@ function LoansView({
     setCategory,
     status,
     setStatus,
+    advancedFilters,
+    setAdvancedFilters,
     search,
     setSearch,
     page,
@@ -280,6 +284,7 @@ function LoansView({
     isLoading,
     isUpdatingStatus,
     error,
+    isTruncated,
     retry,
     selected,
     setSelected,
@@ -293,7 +298,6 @@ function LoansView({
   });
 
   const [viewMode, setViewMode] = useState<'applications' | 'statement-requests'>(initialViewMode);
-  const [statementSearch, setStatementSearch] = useState('');
   const [activeStatementRequest, setActiveStatementRequest] = useState<LoanStatementRequest | null>(null);
   const [openingRequestId, setOpeningRequestId] = useState<string | null>(null);
 
@@ -327,16 +331,7 @@ function LoansView({
     };
   });
 
-  const filteredStatementRows = useMemo(() => {
-    const query = statementSearch.trim().toLowerCase();
-    if (!query) return statementQueue.rows;
-    return statementQueue.rows.filter(
-      (req) =>
-        req.requestedByName.toLowerCase().includes(query) ||
-        req.loanApplicationId.toLowerCase().includes(query) ||
-        (req.note ?? '').toLowerCase().includes(query),
-    );
-  }, [statementQueue.rows, statementSearch]);
+  const filteredStatementRows = statementQueue.rows;
 
   const startItem = totalCount === 0 ? 0 : (page - 1) * perPage + 1;
   const endItem = Math.min((page - 1) * perPage + visibleRows.length, totalCount);
@@ -375,12 +370,18 @@ function LoansView({
     }
   }
 
-  const hasActiveFilters = search.trim() !== '' || category !== 'all' || status !== 'all';
+  const hasActiveFilters =
+    search.trim() !== '' ||
+    category !== 'all' ||
+    status !== 'all' ||
+    advancedFilters.dateRange !== 'all' ||
+    advancedFilters.minAmount.trim() !== '' ||
+    advancedFilters.maxAmount.trim() !== '';
   const isUnfilteredEmpty = !isLoading && !error && visibleRows.length === 0 && !hasActiveFilters;
   // No category tab is selected while statement requests are shown: that list is not
   // filtered by category, so highlighting one would mislead.
   const activeTabValue = viewMode === 'statement-requests' ? '' : category;
-  const hasStatementSearch = statementSearch.trim() !== '';
+  const hasStatementSearch = statementQueue.search.trim() !== '';
   // Pending requests waiting on staff, the count the old "Statement requests" tab showed.
   const pendingStatementCount =
     statementQueue.status === 'REQUESTED' ? statementQueue.totalCount : statementQueue.pendingTotal;
@@ -470,10 +471,10 @@ function LoansView({
                 <SearchNormal1 size={18} variant="Linear" className="shrink-0 text-neutral-400" aria-hidden="true" />
                 <input
                   type="search"
-                  value={viewMode === 'statement-requests' ? statementSearch : search}
+                  value={viewMode === 'statement-requests' ? statementQueue.search : search}
                   onChange={(event) =>
                     viewMode === 'statement-requests'
-                      ? setStatementSearch(event.target.value)
+                      ? statementQueue.setSearch(event.target.value)
                       : setSearch(event.target.value)
                   }
                   placeholder="Search"
@@ -483,11 +484,21 @@ function LoansView({
               {viewMode === 'applications' && (
                 <>
                   <LoansFilterPanel
-                    category={category}
-                    status={status}
+                    filters={{
+                      ...advancedFilters,
+                      category,
+                      status,
+                    }}
                     onApply={(next) => {
                       setCategory(next.category);
                       setStatus(next.status);
+                      setAdvancedFilters({
+                        dateRange: next.dateRange,
+                        dateFrom: next.dateFrom,
+                        dateTo: next.dateTo,
+                        minAmount: next.minAmount,
+                        maxAmount: next.maxAmount,
+                      });
                     }}
                   />
                   <button
@@ -528,6 +539,7 @@ function LoansView({
                         setSearch('');
                         setCategory('all');
                         setStatus('all');
+                        setAdvancedFilters(DEFAULT_LOAN_ADVANCED_FILTERS);
                       }}
                       className={emptyStateActionVariants({ size: 'sm' })}
                     >
@@ -587,6 +599,7 @@ function LoansView({
                 </div>
 
                 <div className="border-t border-neutral-25 px-5 py-4">
+                  {isTruncated ? <CollectionLimitNotice noun="loans" className="mb-4" /> : null}
                   <Pagination
                     page={page}
                     pageCount={pageCount}
@@ -636,7 +649,7 @@ function LoansView({
                   actions={
                     <button
                       type="button"
-                      onClick={() => setStatementSearch('')}
+                      onClick={() => statementQueue.setSearch('')}
                       className={emptyStateActionVariants({ size: 'sm' })}
                     >
                       Clear search
@@ -738,6 +751,9 @@ function LoansView({
                 </div>
 
                 <div className="border-t border-neutral-25 px-5 py-4">
+                  {statementQueue.isTruncated ? (
+                    <CollectionLimitNotice noun="statement requests" className="mb-4" />
+                  ) : null}
                   <Pagination
                     page={statementQueue.page}
                     pageCount={statementQueue.pageCount}

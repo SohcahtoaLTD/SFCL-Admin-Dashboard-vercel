@@ -219,4 +219,60 @@ describe('backendFetch', () => {
 
     expect(sentHeaders()['X-SFCL-Client-Ip']).toBeUndefined();
   });
+
+  it('retries GET requests on transient socket errors with a fresh nonce', async () => {
+    const socketError = Object.assign(new TypeError('fetch failed'), {
+      cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }),
+    });
+    vi.mocked(fetch)
+      .mockRejectedValueOnce(socketError)
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+
+    const response = await backendFetch(new URL('https://api.example.test/api/user/me'));
+    expect(response.status).toBe(200);
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    const calls = vi.mocked(fetch).mock.calls;
+    const nonce0 = (calls[0]?.[1]?.headers as Record<string, string>)['X-SFCL-Nonce'];
+    const nonce1 = (calls[1]?.[1]?.headers as Record<string, string>)['X-SFCL-Nonce'];
+    expect(nonce0).not.toBe(nonce1);
+  });
+
+  it('does not retry POST requests on transient socket errors', async () => {
+    const socketError = Object.assign(new TypeError('fetch failed'), {
+      cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }),
+    });
+    vi.mocked(fetch).mockRejectedValueOnce(socketError);
+
+    await expect(
+      backendFetch(new URL('https://api.example.test/api/user/me'), { method: 'POST' }),
+    ).rejects.toThrow('fetch failed');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('rethrows after exhausting retries on persistent socket errors', async () => {
+    const socketError = Object.assign(new TypeError('fetch failed'), {
+      cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }),
+    });
+    vi.mocked(fetch).mockRejectedValue(socketError);
+
+    await expect(
+      backendFetch(new URL('https://api.example.test/api/user/me')),
+    ).rejects.toThrow('fetch failed');
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not retry when the request signal is already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const socketError = Object.assign(new TypeError('fetch failed'), {
+      cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }),
+    });
+    vi.mocked(fetch).mockRejectedValueOnce(socketError);
+
+    await expect(
+      backendFetch(new URL('https://api.example.test/api/user/me'), { signal: controller.signal }),
+    ).rejects.toThrow('fetch failed');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 });

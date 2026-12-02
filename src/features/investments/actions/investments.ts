@@ -3,6 +3,7 @@ import {
   DEFAULT_INVESTMENTS_PER_PAGE,
   buildInvestmentQueryString,
   mapInvestmentSubscriptionDto,
+  parseInvestmentsReportResponse,
   parseInvestmentsResponse,
 } from '../mappers';
 import type {
@@ -271,5 +272,21 @@ export async function getAllInvestments(): Promise<Investment[]> {
 }
 
 export async function getInvestmentsSummary(): Promise<InvestmentProductSummary[]> {
-  return buildInvestmentProductSummaries(await getAllInvestments());
+  if (!isLiveInvestmentsApi()) {
+    return buildInvestmentProductSummaries(MOCK_INVESTMENTS);
+  }
+
+  const response = await authenticatedServerFetch('/api/user/admin/reports/investments');
+  if (!response.ok) {
+    throw new Error('Unable to load investments summary. Please try again.');
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error('Unable to load investments summary. Please try again.');
+  }
+
+  return parseInvestmentsReportResponse(payload);
 }

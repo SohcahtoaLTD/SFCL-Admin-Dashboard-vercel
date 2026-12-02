@@ -52,7 +52,7 @@ function LoginView() {
         name="email"
         label="Work email"
         type="email"
-        placeholder="eg. name@sohcahtoa.com"
+        placeholder="e.g. name@sohcahtoa.com"
         autoComplete="email"
         required
         disabled={isPending}
@@ -71,7 +71,7 @@ function LoginView() {
           href="/forgot-password"
           className="cursor-pointer font-body text-sm font-bold tracking-normal text-ink-strong underline-offset-4 transition-colors duration-1200 hover:text-primary-500 hover:underline"
         >
-          Forget Password?
+          Forgot Password?
         </Link>
       </div>
       <Button

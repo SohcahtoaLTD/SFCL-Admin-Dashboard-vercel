@@ -1,27 +1,20 @@
 'use client';
 
 import { useState } from 'react';
-import { ListFilter } from 'lucide-react';
 import {
   FilterDateRangeFields,
   FilterOptionGroup,
   FilterPanel,
   FilterTextField,
+  FilterTriggerButton,
 } from '@/components/ui/filter-panel';
+import { useFilterDraft } from '@/hooks/useFilterDraft';
+import { DATE_RANGE_PRESET_OPTIONS, validateCustomDateRange } from '@/lib/filters';
 import {
   DEFAULT_USER_FILTERS,
-  type UserDateRangePreset,
   type UserFilters,
   type UserTierFilter,
 } from '../hooks/useUsersTable';
-
-const DATE_PRESETS: readonly (readonly [UserDateRangePreset, string])[] = [
-  ['all', 'All time'],
-  ['today', 'Today'],
-  ['seven_days', 'Last 7 days'],
-  ['thirty_days', 'Last 30 days'],
-  ['custom', 'Custom'],
-];
 
 const TIER_OPTIONS: readonly (readonly [UserTierFilter, string])[] = [
   ['all', 'All'],
@@ -31,8 +24,10 @@ const TIER_OPTIONS: readonly (readonly [UserTierFilter, string])[] = [
   ['No tier', 'No tier'],
 ];
 
-function sanitizeNumericInput(value: string): string {
-  return value.replace(/\D/g, '');
+function sanitizeCurrencyInput(value: string): string {
+  const cleaned = value.replace(/[^\d.]/g, '');
+  const [integerPart, ...decimalParts] = cleaned.split('.');
+  return decimalParts.length > 0 ? `${integerPart}.${decimalParts.join('')}` : integerPart;
 }
 
 interface UsersFilterPanelProps {
@@ -42,23 +37,14 @@ interface UsersFilterPanelProps {
 
 function UsersFilterPanel({ filters, onApply }: UsersFilterPanelProps) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<UserFilters>(filters);
-
-  function handleOpenChange(next: boolean) {
-    if (next) setDraft(filters);
-    setOpen(next);
-  }
-
-  function handleApply() {
-    onApply(draft);
-    setOpen(false);
-  }
-
-  function handleReset() {
-    setDraft(DEFAULT_USER_FILTERS);
-    onApply(DEFAULT_USER_FILTERS);
-    setOpen(false);
-  }
+  const { draft, error, update, reset, apply } = useFilterDraft({
+    applied: filters,
+    open,
+    defaults: DEFAULT_USER_FILTERS,
+    onApply,
+    onOpenChange: setOpen,
+    validate: validateCustomDateRange,
+  });
 
   const activeCount =
     (filters.dateRange !== 'all' ? 1 : 0) +
@@ -69,61 +55,54 @@ function UsersFilterPanel({ filters, onApply }: UsersFilterPanelProps) {
     <FilterPanel
       title="Filter customers"
       open={open}
-      onOpenChange={handleOpenChange}
-      onReset={handleReset}
-      onApply={handleApply}
-      trigger={
-        <button
-          type="button"
-          className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-full border bg-white px-3.5 font-body text-sm font-bold text-ink-strong transition-colors focus-visible:outline-3 focus-visible:outline-primary-500 ${open ? 'border-primary-500' : 'border-neutral-50 hover:bg-cream-dark'}`}
-        >
-          <ListFilter size={16} aria-hidden="true" />
-          Filter
-          {activeCount > 0 && (
-            <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary-500 font-body text-[11px] font-bold text-white">
-              {activeCount}
-            </span>
-          )}
-        </button>
-      }
+      onOpenChange={setOpen}
+      onReset={reset}
+      onApply={apply}
+      trigger={<FilterTriggerButton open={open} activeCount={activeCount} />}
     >
-      <FilterOptionGroup
-        legend="Joined"
-        value={draft.dateRange}
-        options={DATE_PRESETS}
-        onChange={(dateRange) => setDraft({ ...draft, dateRange })}
-      />
-
-      {draft.dateRange === 'custom' && (
-        <FilterDateRangeFields
-          from={draft.dateFrom}
-          to={draft.dateTo}
-          onChange={({ from, to }) =>
-            setDraft({
-              ...draft,
-              ...(from !== undefined ? { dateFrom: from } : {}),
-              ...(to !== undefined ? { dateTo: to } : {}),
-            })
+      <div className="space-y-4">
+        <FilterOptionGroup
+          legend="Joined"
+          value={draft.dateRange}
+          options={DATE_RANGE_PRESET_OPTIONS}
+          onChange={(dateRange) =>
+            update({ dateRange, ...(dateRange === 'custom' ? {} : { dateFrom: '', dateTo: '' }) })
           }
         />
-      )}
+
+        {draft.dateRange === 'custom' && (
+          <FilterDateRangeFields
+            from={draft.dateFrom}
+            to={draft.dateTo}
+            error={error}
+            onChange={({ from, to }) =>
+              update({
+                ...(from !== undefined ? { dateFrom: from } : {}),
+                ...(to !== undefined ? { dateTo: to } : {}),
+              })
+            }
+          />
+        )}
+      </div>
 
       <div className="grid grid-cols-2 gap-3">
         <FilterTextField
           label="Min balance (₦)"
           type="text"
-          inputMode="numeric"
-          placeholder="0"
+          inputMode="decimal"
+          prefix="₦"
+          placeholder="0.00"
           value={draft.minWallet}
-          onChange={(minWallet) => setDraft({ ...draft, minWallet: sanitizeNumericInput(minWallet) })}
+          onChange={(minWallet) => update({ minWallet: sanitizeCurrencyInput(minWallet) })}
         />
         <FilterTextField
           label="Max balance (₦)"
           type="text"
-          inputMode="numeric"
-          placeholder="No limit"
+          inputMode="decimal"
+          prefix="₦"
+          placeholder="0.00"
           value={draft.maxWallet}
-          onChange={(maxWallet) => setDraft({ ...draft, maxWallet: sanitizeNumericInput(maxWallet) })}
+          onChange={(maxWallet) => update({ maxWallet: sanitizeCurrencyInput(maxWallet) })}
         />
       </div>
 
@@ -131,7 +110,7 @@ function UsersFilterPanel({ filters, onApply }: UsersFilterPanelProps) {
         legend="Tier"
         value={draft.tier}
         options={TIER_OPTIONS}
-        onChange={(tier) => setDraft({ ...draft, tier })}
+        onChange={(tier) => update({ tier })}
       />
     </FilterPanel>
   );

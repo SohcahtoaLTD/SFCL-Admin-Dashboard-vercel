@@ -114,43 +114,95 @@ function takeHeader(headers: Record<string, string>, name: string): string | und
   return value;
 }
 
+const TRANSIENT_SOCKET_ERROR_CODES = new Set([
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'ECONNRESET',
+  'EPIPE',
+  'ECONNABORTED',
+  'ETIMEDOUT',
+]);
+
+const MAX_IDEMPOTENT_RETRIES = 2;
+
+function isTransientSocketError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as { code?: unknown; cause?: unknown };
+  if (typeof err.code === 'string' && TRANSIENT_SOCKET_ERROR_CODES.has(err.code)) {
+    return true;
+  }
+  if (err.cause && typeof err.cause === 'object') {
+    const cause = err.cause as { code?: unknown };
+    if (typeof cause.code === 'string' && TRANSIENT_SOCKET_ERROR_CODES.has(cause.code)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * `fetch` to the SFCL API with the signature, the visitor IP (`X-SFCL-Client-Ip` from
  * the caller, see `clientAddressHeaders`, or else from the current request) and the Cloudflare Access
  * service token (environments whose API is behind Access).
+ *
+ * Retries idempotent (`GET`/`HEAD`) requests on transient socket errors such as
+ * stale keep-alive connections (`UND_ERR_SOCKET` / `ECONNRESET`), re-signing
+ * each attempt with a fresh timestamp and nonce.
  */
 export async function backendFetch(url: URL, init: RequestInit = {}): Promise<Response> {
-  const headers = toRecord(init.headers);
+  const baseHeaders = toRecord(init.headers);
   for (const [name, value] of Object.entries(getCloudflareAccessHeaders())) {
-    setHeader(headers, name, value);
+    setHeader(baseHeaders, name, value);
   }
   // A caller that has the incoming Request passes the IP itself; everything else (page
   // renders, token refresh, logout) reads it from the request being handled. Without this
   // every staff member would reach the API as Vercel's address and share one rate limit.
   const clientIp =
-    takeHeader(headers, CLIENT_IP_HEADER)?.trim() || (await currentRequestClientIp()) || '';
+    takeHeader(baseHeaders, CLIENT_IP_HEADER)?.trim() || (await currentRequestClientIp()) || '';
+
+  const method = (init.method ?? 'GET').toUpperCase();
+  const isIdempotent = method === 'GET' || method === 'HEAD';
+  const maxAttempts = isIdempotent ? 1 + MAX_IDEMPOTENT_RETRIES : 1;
 
   const key = signingKey();
-  if (key) {
-    const contentTypeName = findName(headers, 'content-type');
-    const parts: SignatureParts = {
-      method: init.method ?? 'GET',
-      pathWithQuery: url.pathname + url.search,
-      timestamp: String(Math.floor(Date.now() / 1000)),
-      nonce: randomBytes(18).toString('base64url'),
-      clientIp,
-      bodyHash: bodyHash(contentTypeName ? headers[contentTypeName] : null, init.body),
-    };
-    headers['X-SFCL-Client'] = SIGNING_CLIENT;
-    headers['X-SFCL-Timestamp'] = parts.timestamp;
-    headers['X-SFCL-Nonce'] = parts.nonce;
-    if (clientIp) headers[CLIENT_IP_HEADER] = clientIp;
-    headers['X-SFCL-Signature'] = signatureFor(key, parts);
-  } else if (!warnedUnsigned && process.env.NODE_ENV === 'production') {
+  if (!key && !warnedUnsigned && process.env.NODE_ENV === 'production') {
     // Without a key the visitor IP cannot be vouched for, so it is not sent.
     warnedUnsigned = true;
     console.warn('[backend] SFCL_API_SIGNING_KEY is not set: API requests are unsigned');
   }
 
-  return fetch(url, { ...init, headers });
+  let lastError: unknown;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const headers = { ...baseHeaders };
+    if (key) {
+      const contentTypeName = findName(headers, 'content-type');
+      const parts: SignatureParts = {
+        method,
+        pathWithQuery: url.pathname + url.search,
+        timestamp: String(Math.floor(Date.now() / 1000)),
+        nonce: randomBytes(18).toString('base64url'),
+        clientIp,
+        bodyHash: bodyHash(contentTypeName ? headers[contentTypeName] : null, init.body),
+      };
+      headers['X-SFCL-Client'] = SIGNING_CLIENT;
+      headers['X-SFCL-Timestamp'] = parts.timestamp;
+      headers['X-SFCL-Nonce'] = parts.nonce;
+      if (clientIp) headers[CLIENT_IP_HEADER] = clientIp;
+      headers['X-SFCL-Signature'] = signatureFor(key, parts);
+    }
+
+    try {
+      return await fetch(url, { ...init, headers });
+    } catch (error) {
+      lastError = error;
+      const canRetry =
+        attempt < maxAttempts - 1 && !init.signal?.aborted && isTransientSocketError(error);
+      if (!canRetry) throw error;
+      if (attempt > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    }
+  }
+
+  throw lastError;
 }

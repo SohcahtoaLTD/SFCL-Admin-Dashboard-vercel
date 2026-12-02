@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchTransactionsClient } from '../actions/transactions.client';
+import { fetchAllTransactionsClient, fetchTransactionsClient } from '../actions/transactions.client';
 import { DEFAULT_TRANSACTIONS_PER_PAGE, dateRangeToApiDates } from '../mappers';
 import { DEFAULT_TRANSACTION_FILTERS, matchesDateRange, type TransactionFilters } from '../types/filters';
 import type {
@@ -65,6 +65,17 @@ export function useTransactionsTable({
   const [selected, setSelected] = useState<Transaction | null>(null);
 
   const [pageData, setPageData] = useState<PaginatedTransactions>(initialData);
+  const [clientFilterPool, setClientFilterPool] = useState<{
+    key: string;
+    items: Transaction[];
+    truncated: boolean;
+    error: string | null;
+  }>({
+    key: '',
+    items: [],
+    truncated: false,
+    error: null,
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
   const [retryNonce, setRetryNonce] = useState(0);
@@ -83,8 +94,21 @@ export function useTransactionsTable({
     setPage(1);
   }
 
+  const trimmedSearch = search.trim();
+  const hasClientOnlyFilters =
+    trimmedSearch.length > 0 ||
+    filters.type !== 'all' ||
+    filters.channel !== 'all' ||
+    filters.amountMin !== '' ||
+    filters.amountMax !== '' ||
+    filters.riskMin !== '' ||
+    filters.riskMax !== '';
+  const isLiveClientFiltered = isLiveApi && hasClientOnlyFilters;
+  const { startDate: serverStartDate, endDate: serverEndDate } = dateRangeToApiDates(filters);
+  const clientFilterPoolKey = `${category}:${status}:${serverStartDate ?? ''}:${serverEndDate ?? ''}:${retryNonce}`;
+
   useEffect(() => {
-    if (!isLiveApi) return;
+    if (!isLiveApi || isLiveClientFiltered) return;
 
     if (isInitialMount.current && retryNonce === 0) {
       isInitialMount.current = false;
@@ -118,7 +142,47 @@ export function useTransactionsTable({
     return () => {
       controller.abort();
     };
-  }, [isLiveApi, page, category, status, filters, retryNonce]);
+  }, [isLiveApi, isLiveClientFiltered, page, category, status, filters, retryNonce]);
+
+  useEffect(() => {
+    if (!isLiveClientFiltered) return;
+    if (clientFilterPool.key === clientFilterPoolKey) return;
+
+    isInitialMount.current = false;
+    const controller = new AbortController();
+    const serverParams = buildServerParams({ page: 1, category, status, filters });
+
+    fetchAllTransactionsClient(
+      {
+        ...(serverParams.transaction_type ? { transaction_type: serverParams.transaction_type } : {}),
+        ...(serverParams.transaction_status
+          ? { transaction_status: serverParams.transaction_status }
+          : {}),
+        ...(serverParams.startDate ? { startDate: serverParams.startDate } : {}),
+        ...(serverParams.endDate ? { endDate: serverParams.endDate } : {}),
+      },
+      controller.signal,
+    )
+      .then(({ items, truncated }) => {
+        if (!controller.signal.aborted) {
+          setClientFilterPool({ key: clientFilterPoolKey, items, truncated, error: null });
+        }
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        const message = err instanceof Error ? err.message : 'Unable to load transactions. Please try again.';
+        setClientFilterPool((prev) => ({
+          key: clientFilterPoolKey,
+          items: prev.items,
+          truncated: prev.truncated,
+          error: message,
+        }));
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [isLiveClientFiltered, clientFilterPool.key, clientFilterPoolKey, category, status, filters]);
 
   const retry = useCallback(() => {
     setRetryNonce((value) => value + 1);
@@ -170,21 +234,66 @@ export function useTransactionsTable({
     });
   }, [isLiveApi, mockSource, category, status, search, filters]);
 
+  const liveFilteredRows = useMemo(() => {
+    if (!isLiveClientFiltered) return [];
+    if (clientFilterPool.key !== clientFilterPoolKey) return [];
+
+    const query = trimmedSearch.toLowerCase();
+    const amountMin = filters.amountMin === '' ? null : Number(filters.amountMin);
+    const amountMax = filters.amountMax === '' ? null : Number(filters.amountMax);
+    const riskMin = filters.riskMin === '' ? null : Number(filters.riskMin);
+    const riskMax = filters.riskMax === '' ? null : Number(filters.riskMax);
+
+    return clientFilterPool.items.filter((transaction) => {
+      if (filters.type !== 'all' && transaction.type !== filters.type) return false;
+      if (filters.channel !== 'all' && transaction.channel !== filters.channel) return false;
+      if (amountMin !== null && Number.isFinite(amountMin) && transaction.amount < amountMin) return false;
+      if (amountMax !== null && Number.isFinite(amountMax) && transaction.amount > amountMax) return false;
+      if (riskMin !== null && Number.isFinite(riskMin) && transaction.riskScore < riskMin) return false;
+      if (riskMax !== null && Number.isFinite(riskMax) && transaction.riskScore > riskMax) return false;
+      if (
+        query &&
+        !transaction.id.toLowerCase().includes(query) &&
+        !transaction.reference.toLowerCase().includes(query) &&
+        !transaction.customerName.toLowerCase().includes(query) &&
+        !transaction.accountNumber.toLowerCase().includes(query)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [isLiveClientFiltered, clientFilterPool, clientFilterPoolKey, trimmedSearch, filters]);
+
+  const perPage = isLiveApi ? pageData.meta.per_page || DEFAULT_TRANSACTIONS_PER_PAGE : MOCK_PAGE_SIZE;
+  const totalCount = isLiveApi
+    ? isLiveClientFiltered
+      ? liveFilteredRows.length
+      : pageData.meta.total
+    : mockRows.length;
+
   const categoryCounts: Record<CategoryFilter, number | null> = isLiveApi
     ? {
-        all: category === 'all' ? pageData.meta.total : null,
-        credit: category === 'credit' ? pageData.meta.total : null,
-        debit: category === 'debit' ? pageData.meta.total : null,
+        all: category === 'all' ? totalCount : null,
+        credit: category === 'credit' ? totalCount : null,
+        debit: category === 'debit' ? totalCount : null,
       }
     : mockCategoryCounts;
 
   const pageCount = isLiveApi
-    ? Math.max(1, pageData.meta.last_page)
+    ? isLiveClientFiltered
+      ? Math.max(1, Math.ceil(liveFilteredRows.length / perPage))
+      : Math.max(1, pageData.meta.last_page)
     : Math.max(1, Math.ceil(mockRows.length / MOCK_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
 
   const visibleRows = useMemo(
-    () => (isLiveApi ? pageData.data : mockRows.slice((page - 1) * MOCK_PAGE_SIZE, page * MOCK_PAGE_SIZE)),
-    [isLiveApi, pageData.data, mockRows, page],
+    () =>
+      isLiveApi
+        ? isLiveClientFiltered
+          ? liveFilteredRows.slice((currentPage - 1) * perPage, currentPage * perPage)
+          : pageData.data
+        : mockRows.slice((currentPage - 1) * MOCK_PAGE_SIZE, currentPage * MOCK_PAGE_SIZE),
+    [isLiveApi, isLiveClientFiltered, liveFilteredRows, pageData.data, mockRows, currentPage, perPage],
   );
 
   return {
@@ -197,13 +306,19 @@ export function useTransactionsTable({
     filters,
     setFilters,
     categoryCounts,
-    page,
+    page: currentPage,
     setPage,
+    perPage,
     pageCount,
     visibleRows,
-    totalCount: isLiveApi ? pageData.meta.total : mockRows.length,
-    isLoading,
-    error,
+    totalCount,
+    isLoading: isLiveClientFiltered ? clientFilterPool.key !== clientFilterPoolKey : isLoading,
+    error: isLiveClientFiltered ? clientFilterPool.error : error,
+    /** True when search and filters only cover the first `MAX_COLLECTION_ROWS` records. */
+    isTruncated:
+      isLiveClientFiltered &&
+      clientFilterPool.key === clientFilterPoolKey &&
+      clientFilterPool.truncated,
     retry,
     selected,
     setSelected,

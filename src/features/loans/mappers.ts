@@ -4,10 +4,16 @@ import type {
   ApiLoanStatus,
   IssuedLoanDocument,
   IssuedLoanDocumentDto,
+  LeaseApplicantType,
   Loan,
+  LoanApplicationDetails,
+  LoanBusinessDetails,
   LoanCategorySummary,
+  LoanDetailsKind,
   LoanDto,
+  LoanEmploymentDetails,
   LoanListParams,
+  LoanOtherIncomeDetails,
   LoanPaginationMeta,
   LoanStatementRequest,
   LoanStatementRequestDto,
@@ -114,6 +120,100 @@ function toPositiveInt(value: unknown, fallback: number): number {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readOptionalString(record: Record<string, unknown>, key: string): string | null {
+  const val = record[key];
+  return typeof val === 'string' && val.trim().length > 0 ? val.trim() : null;
+}
+
+function readOptionalNumber(record: Record<string, unknown>, key: string): number | null {
+  const val = record[key];
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'string' && val.trim().length > 0) {
+    const parsed = Number(val);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
+const VALID_DETAILS_KINDS = new Set<LoanDetailsKind>(['BUSINESS', 'EMPLOYMENT', 'OTHER_INCOME']);
+const VALID_APPLICANT_TYPES = new Set<LeaseApplicantType>(['INDIVIDUAL', 'CORPORATE']);
+
+function parseBusinessDetails(raw: unknown): LoanBusinessDetails | null {
+  if (!isRecord(raw)) return null;
+  return {
+    businessName: readOptionalString(raw, 'businessName'),
+    rcNumber: readOptionalString(raw, 'rcNumber'),
+    businessAddress: readOptionalString(raw, 'businessAddress'),
+    dateOfIncorporation: readOptionalString(raw, 'dateOfIncorporation'),
+    yearsInOperation: readOptionalString(raw, 'yearsInOperation'),
+    monthlyRevenue: readOptionalString(raw, 'monthlyRevenue'),
+    repaymentFrequency: readOptionalString(raw, 'repaymentFrequency'),
+    averageMonthlyTurnover: readOptionalNumber(raw, 'averageMonthlyTurnover'),
+    industrySector: readOptionalString(raw, 'industrySector'),
+    businessType: readOptionalString(raw, 'businessType'),
+    disbursementMethod: readOptionalString(raw, 'disbursementMethod'),
+    existingObligations: readOptionalString(raw, 'existingObligations'),
+    tinNumber: readOptionalString(raw, 'tinNumber'),
+  };
+}
+
+function parseEmploymentDetails(raw: unknown): LoanEmploymentDetails | null {
+  if (!isRecord(raw)) return null;
+  return {
+    employerName: readOptionalString(raw, 'employerName'),
+    employerAddress: readOptionalString(raw, 'employerAddress'),
+    workEmail: readOptionalString(raw, 'workEmail'),
+    jobTitle: readOptionalString(raw, 'jobTitle'),
+    employeeNumber: readOptionalString(raw, 'employeeNumber'),
+    employmentType: readOptionalString(raw, 'employmentType'),
+    dateOfEmployment: readOptionalString(raw, 'dateOfEmployment'),
+    yearsWithEmployer: readOptionalString(raw, 'yearsWithEmployer'),
+    monthlyNetSalary: readOptionalNumber(raw, 'monthlyNetSalary'),
+  };
+}
+
+function parseOtherIncomeDetails(raw: unknown): LoanOtherIncomeDetails | null {
+  if (!isRecord(raw)) return null;
+  const monthlyRevenue = readOptionalString(raw, 'monthlyRevenue');
+  const averageMonthlyTurnover = readOptionalNumber(raw, 'averageMonthlyTurnover');
+  const existingObligations = readOptionalString(raw, 'existingObligations');
+  if (monthlyRevenue === null && averageMonthlyTurnover === null && existingObligations === null) {
+    return null;
+  }
+  return {
+    monthlyRevenue,
+    averageMonthlyTurnover,
+    existingObligations,
+  };
+}
+
+export function parseLoanApplicationDetails(raw: unknown): LoanApplicationDetails | null {
+  if (!isRecord(raw)) return null;
+  const rawKind = readOptionalString(raw, 'kind')?.toUpperCase() ?? null;
+  const kind =
+    rawKind && VALID_DETAILS_KINDS.has(rawKind as LoanDetailsKind)
+      ? (rawKind as LoanDetailsKind)
+      : null;
+  const rawApplicantType = readOptionalString(raw, 'applicantType')?.toUpperCase() ?? null;
+  const applicantType =
+    rawApplicantType && VALID_APPLICANT_TYPES.has(rawApplicantType as LeaseApplicantType)
+      ? (rawApplicantType as LeaseApplicantType)
+      : null;
+
+  return {
+    kind,
+    required: raw.required === true,
+    applicantType,
+    business: parseBusinessDetails(raw.business),
+    employment: parseEmploymentDetails(raw.employment),
+    otherIncome: parseOtherIncomeDetails(raw.otherIncome),
+  };
+}
+
 /** Maps a `GET /api/loans` item DTO to the UI `Loan` model. */
 export function mapLoanDto(dto: LoanDto): Loan {
   const firstName = dto.customer?.firstName?.trim() ?? '';
@@ -148,6 +248,7 @@ export function mapLoanDto(dto: LoanDto): Loan {
     totalInterest: toFiniteNumber(dto.totalInterest, 0),
     status: normalizeLoanStatus(dto.status),
     requested: formatLoanDate(dto.createdAt),
+    ...(dto.details !== undefined ? { details: parseLoanApplicationDetails(dto.details) } : {}),
   };
 }
 
@@ -191,6 +292,64 @@ export function parseLoansSummaryResponse(payload: unknown): LoanSummary {
   return {
     totalApplications: Math.max(0, toFiniteNumber(summary.totalApplications, 0)),
     inReviewCount: Math.max(0, toFiniteNumber(summary.inReviewCount, 0)),
+    statusCounts,
+    categories,
+  };
+}
+
+/** Parses `{ success, data }` from `GET /api/user/admin/reports/loans`. */
+export function parseLoansReportResponse(payload: unknown): LoanSummary {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error('Unable to load loans summary. Please try again.');
+  }
+
+  let data = payload as Record<string, unknown>;
+  while (data.data && typeof data.data === 'object' && !Array.isArray(data.data)) {
+    data = data.data as Record<string, unknown>;
+  }
+
+  const statusCounts = Object.fromEntries(
+    API_LOAN_STATUSES.map((status) => [status, 0]),
+  ) as Record<ApiLoanStatus, number>;
+
+  const rawByLoanType = Array.isArray(data.byLoanType) ? data.byLoanType : [];
+  const productCountByCategory = new Map<ApiLoanCategory, number>();
+  for (const entry of rawByLoanType) {
+    if (!entry || typeof entry !== 'object') continue;
+    const item = entry as Record<string, unknown>;
+    if (typeof item.category === 'string' && API_CATEGORY_SET.has(item.category)) {
+      const cat = item.category as ApiLoanCategory;
+      productCountByCategory.set(cat, (productCountByCategory.get(cat) ?? 0) + 1);
+    }
+  }
+
+  const rawCategories = Array.isArray(data.categories) ? data.categories : [];
+  const categories: LoanCategorySummary[] = rawCategories
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .filter((item) => typeof item.category === 'string' && API_CATEGORY_SET.has(item.category))
+    .map((item) => {
+      const category = item.category as ApiLoanCategory;
+      if (item.byStatus && typeof item.byStatus === 'object') {
+        const byStatus = item.byStatus as Record<string, unknown>;
+        for (const status of API_LOAN_STATUSES) {
+          statusCounts[status] += Math.max(0, toFiniteNumber(byStatus[status], 0));
+        }
+      }
+      return {
+        category,
+        title: formatLoanCategoryLabel(category),
+        totalApplications: Math.max(0, toFiniteNumber(item.totalApplications, 0)),
+        productCount: productCountByCategory.get(category) ?? 0,
+        inReviewCount: Math.max(0, toFiniteNumber(item.inReview, 0)),
+      };
+    });
+
+  const totals =
+    data.totals && typeof data.totals === 'object' ? (data.totals as Record<string, unknown>) : {};
+
+  return {
+    totalApplications: Math.max(0, toFiniteNumber(totals.totalApplications, 0)),
+    inReviewCount: Math.max(0, toFiniteNumber(totals.inReview, 0)),
     statusCounts,
     categories,
   };

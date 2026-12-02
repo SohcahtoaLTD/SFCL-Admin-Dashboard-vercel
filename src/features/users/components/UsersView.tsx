@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
 import { Search } from 'lucide-react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import { AvatarInitials } from '@/components/ui/avatar-initials';
 import { EmptyState, emptyStateActionVariants } from '@/components/ui/empty-state';
+import { CollectionLimitNotice } from '@/components/ui/collection-limit-notice';
 import { ErrorState } from '@/components/ui/error-state';
 import { Pagination } from '@/components/ui/pagination';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -153,12 +153,14 @@ function UsersView({
     setPage,
     pageCount,
     totalCount,
+    rows: filteredRows,
     visibleRows,
     overview,
     startItem,
     endItem,
     isLoading,
     error,
+    isTruncated,
     retry,
   } = useUsersTable({ initialData, initialOverview, initialError, isLiveApi });
 
@@ -211,8 +213,8 @@ function UsersView({
               <UsersFilterPanel filters={filters} onApply={setFilters} />
               <button
                 type="button"
-                onClick={() => exportUsersToCsv(visibleRows)}
-                disabled={visibleRows.length === 0}
+                onClick={() => exportUsersToCsv(filteredRows)}
+                disabled={filteredRows.length === 0}
                 className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-neutral-50 bg-white px-4 font-body text-sm font-bold text-ink-strong hover:bg-cream-dark disabled:pointer-events-none disabled:opacity-50"
               >
                 <Image src="/export-csv.svg" alt="" width={16} height={16} />
@@ -268,7 +270,7 @@ function UsersView({
                   <col className="w-[16%]" />
                   <col className="w-[16%]" />
                 </colgroup>
-                <thead>
+                <thead className="sticky top-0 z-10 bg-cream">
                   <tr className="border-b border-neutral-25 text-left">
                     <th className="px-5 py-3 font-body text-[13px] leading-[150%] font-bold uppercase tracking-wide text-[#9E9791]">
                       Customer
@@ -303,6 +305,7 @@ function UsersView({
               </table>
             </div>
             <div className="-mx-5 border-t border-neutral-50 px-10 pt-6 pb-1">
+              {isTruncated ? <CollectionLimitNotice noun="customers" className="mb-4" /> : null}
               <Pagination
                 page={page}
                 pageCount={pageCount}

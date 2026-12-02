@@ -165,3 +165,57 @@ export function dateRangeToApiDates(
     endDate,
   };
 }
+
+function toSummaryNumber(value: unknown): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return value;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+  }
+  return 0;
+}
+
+function readBucket(record: Record<string, unknown>, key: string): { count: number; amount: number } {
+  const raw = record[key];
+  if (!raw || typeof raw !== 'object') return { count: 0, amount: 0 };
+  const bucket = raw as Record<string, unknown>;
+  return {
+    count: toSummaryNumber(bucket.count),
+    amount: toSummaryNumber(bucket.amount),
+  };
+}
+
+/** Parses `{ success, data }` from `GET /api/user/admin/reports/transactions`. */
+export function parseTransactionsReportResponse(payload: unknown): {
+  inflowCount: number;
+  totalInflow: number;
+  outflowCount: number;
+  totalOutflow: number;
+  failedCount: number;
+  failedAmount: number;
+  pendingCount: number;
+  pendingAmount: number;
+} {
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('Unable to load transactions summary. Please try again.');
+  }
+  const root = payload as Record<string, unknown>;
+  const data =
+    root.data && typeof root.data === 'object' ? (root.data as Record<string, unknown>) : root;
+
+  const inflows = readBucket(data, 'inflows');
+  const outflows = readBucket(data, 'outflows');
+  const failed = readBucket(data, 'failed');
+  const pending = readBucket(data, 'pending');
+
+  return {
+    inflowCount: inflows.count,
+    totalInflow: inflows.amount,
+    outflowCount: outflows.count,
+    totalOutflow: outflows.amount,
+    failedCount: failed.count,
+    failedAmount: failed.amount,
+    pendingCount: pending.count,
+    pendingAmount: pending.amount,
+  };
+}

@@ -58,9 +58,12 @@ describe('TransactionVolumeChart', () => {
     ).toBeTruthy();
   });
 
-  it('renders error state when dataByPeriod is null', () => {
+  it('renders zero-filled chart when dataByPeriod is null', () => {
     render(<TransactionVolumeChart dataByPeriod={null} />);
 
-    expect(screen.getByText("We couldn't load transaction volume")).toBeTruthy();
+    expect(
+      screen.getByRole('img', { name: 'Area chart showing investments volume for last 7 days' }),
+    ).toBeTruthy();
+    expect(screen.queryByText("We couldn't load transaction volume")).toBeNull();
   });
 });

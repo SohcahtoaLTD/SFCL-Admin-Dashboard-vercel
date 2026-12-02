@@ -26,7 +26,7 @@ describe('NeedsAttentionPanel', () => {
     expect(links[0]?.textContent).toContain('19 loan requests in review');
     expect(links[0]?.textContent).toContain('Waiting for a decision');
 
-    expect(links[1]?.getAttribute('href')).toBe('/users');
+    expect(links[1]?.getAttribute('href')).toBe('/customers');
     expect(links[1]?.textContent).toContain('28 incomplete registrations');
     expect(links[1]?.textContent).toContain("Customers who didn't finish sign-up");
 

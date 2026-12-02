@@ -4,6 +4,8 @@ export type ProductVolumeTab = 'investment' | 'loans' | 'lease';
 
 export interface TransactionVolumePoint {
   day: string;
+  from?: string;
+  to?: string;
   investment: number;
   loans: number;
   lease: number;
@@ -32,4 +34,5 @@ export interface DashboardData {
   stats: DashboardStats;
   needsAttention: NeedsAttentionCounts;
   volumeByPeriod: TransactionVolumeByPeriod | null;
+  generatedAt?: string;
 }

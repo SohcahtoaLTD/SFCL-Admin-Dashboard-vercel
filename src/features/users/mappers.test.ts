@@ -5,7 +5,14 @@ import {
   mapAdminStaffDto,
   mapCustomerAccountDto,
   parseAdminUsersResponse,
+  parseCustomerDetailResponse,
+  parseCustomerInvestmentsTabResponse,
+  parseCustomerLoansTabResponse,
+  parseCustomerOverviewReportResponse,
+  parseCustomerStatusHistoryResponse,
+  parseCustomerTransactionsTabResponse,
   parseCustomersResponse,
+  parseUnfreezeCustomerResponse,
 } from './mappers';
 
 describe('users mappers', () => {
@@ -120,7 +127,7 @@ describe('users mappers', () => {
 
     expect(parsed.data).toHaveLength(1);
     expect(parsed.data[0].name).toBe('Ayomide Asaniyan');
-    expect(parsed.data[0].status).toBe('suspended');
+    expect(parsed.data[0].status).toBe('pending');
     expect(parsed.meta).toEqual({
       total: 20,
       page: 1,
@@ -212,5 +219,206 @@ describe('users mappers', () => {
     expect(nestedAdmins).toHaveLength(1);
     expect(nestedAdmins[0].name).toBe('Heritage Ayomide');
     expect(nestedAdmins[0].status).toBe('active');
+  });
+
+  it('parses GET /api/user/admin/reports/customers response envelope', () => {
+    const summary = parseCustomerOverviewReportResponse({
+      success: true,
+      data: {
+        totalCustomers: 252,
+        activeCustomers: 186,
+        inactiveCustomers: 38,
+        incompleteRegistrations: 28,
+        adminUsers: 5,
+        activeAdminUsers: 4,
+      },
+    });
+
+    expect(summary).toEqual({
+      activeCustomers: 186,
+      incompleteRegistrations: 28,
+      inactiveCustomers: 38,
+      adminUsers: 5,
+      activeAdmins: 4,
+    });
+  });
+
+  it('normalizes BLOCKED to suspended and INACTIVE to pending', () => {
+    expect(mapCustomerAccountDto({ id: '1', account_status: 'BLOCKED' }).status).toBe('suspended');
+    expect(mapCustomerAccountDto({ id: '2', account_status: 'LOCKED' }).status).toBe('suspended');
+    expect(mapCustomerAccountDto({ id: '3', account_status: 'INACTIVE' }).status).toBe('pending');
+  });
+
+  it('parses GET /api/user/admin/customers/:id detail payload', () => {
+    const profile = parseCustomerDetailResponse({
+      success: true,
+      data: {
+        profile: {
+          id: 'cust-1',
+          first_name: 'Ada',
+          last_name: 'Obi',
+          email: 'ada@example.com',
+          customer_reference: 'REF-123',
+          phone: '08011112222',
+          account_status: 'BLOCKED',
+          bvn_provided: true,
+          kyc_level: 1,
+          kyc_level_name: 'BRONZE',
+          created_at: '2026-10-01T00:00:00.000Z',
+          last_login: '2026-11-29T10:00:00.000Z',
+        },
+        accounts: [{ account_number: '1100000001', account_type: 'SAVINGS' }],
+        summary: {
+          investments: { subscriptions: 3, running: 2, runningBalance: 450000 },
+          loans: { applications: 2, active: 1, activeAmount: 300000, inReview: 1 },
+          lease: { applications: 1, active: 1, activeAmount: 900000, inReview: 0 },
+          transactions: {
+            totalTransactions: 12,
+            inflows: { count: 7, amount: 200000 },
+            outflows: { count: 5, amount: 150000 },
+          },
+        },
+      },
+    });
+
+    expect(profile.user.status).toBe('suspended');
+    expect(profile.user.rawStatus).toBe('BLOCKED');
+    expect(profile.accountNumber).toBe('1100000001');
+    expect(profile.customerRef).toBe('REF-123');
+    expect(profile.investmentPortfolio).toEqual({ total: 450000, activeCount: 2, totalCount: 3 });
+    expect(profile.loans).toEqual({ total: 300000, activeCount: 1, totalCount: 2 });
+    expect(profile.lease).toEqual({ total: 900000, activeCount: 1, totalCount: 1 });
+    expect(profile.transactionsCount).toBe(12);
+    expect(profile.transactionsVolume).toBe(350000);
+  });
+
+  it('parses customer tabs and status history', () => {
+    const txns = parseCustomerTransactionsTabResponse({
+      success: true,
+      data: {
+        items: [
+          {
+            id: 't1',
+            txn_ref: 'TXN-1',
+            amount: 5000,
+            transaction_type: 'CREDIT',
+            transaction_status: 'COMPLETED',
+            narration: 'Deposit',
+            txn_date: '2026-11-30T10:00:00.000Z',
+          },
+        ],
+        page: 1,
+        per_page: 20,
+        total: 1,
+        total_pages: 1,
+      },
+    });
+    expect(txns.items[0]?.status).toBe('successful');
+
+    const invs = parseCustomerInvestmentsTabResponse({
+      success: true,
+      data: {
+        items: [
+          {
+            id: 'i1',
+            product_name: 'Fixed Income Note',
+            subscription_status: 'RUNNING',
+            subscription_amount: 100000,
+          },
+        ],
+        page: 1,
+        per_page: 20,
+        total: 1,
+        total_pages: 1,
+      },
+    });
+    expect(invs.items[0]?.product).toBe('Fixed Income Note');
+
+    const loans = parseCustomerLoansTabResponse({
+      success: true,
+      data: {
+        items: [
+          {
+            id: 'l1',
+            application_reference: 'LN-1',
+            loan_type: 'PERSONAL',
+            category: 'PERSONAL',
+            status: 'DISBURSED',
+            loan_amount: 250000,
+            loan_tenor_in_months: 6,
+            created_at: '2026-11-01T00:00:00.000Z',
+          },
+        ],
+        page: 1,
+        per_page: 20,
+        total: 1,
+        total_pages: 1,
+      },
+    });
+    expect(loans.items[0]?.status).toBe('disbursed');
+
+    const history = parseCustomerStatusHistoryResponse({
+      success: true,
+      data: [
+        {
+          id: 'h1',
+          old_status: 'ACTIVE',
+          new_status: 'BLOCKED',
+          reason: 'Customer emergency freeze (self-service from the app)',
+          changed_by: 'Ada Obi',
+          created_at: '2026-11-30T10:00:00.000Z',
+        },
+        {
+          id: 'h2',
+          from_status: 'BLOCKED',
+          to_status: 'ACTIVE',
+          reason: 'Called the customer; phone recovered and identity confirmed',
+          changed_by: 'super-admin-id',
+          changed_by_email: 'super@sfcl.com',
+          created_at: '2026-12-01T10:00:00.000Z',
+        },
+      ],
+    });
+    expect(history[0]?.newStatus).toBe('BLOCKED');
+    expect(history[1]).toMatchObject({
+      oldStatus: 'BLOCKED',
+      newStatus: 'ACTIVE',
+      changedBy: 'super@sfcl.com',
+    });
+  });
+
+  it('parses frozen_by_customer and frozen_at on customer detail and unfreeze responses', () => {
+    const profile = parseCustomerDetailResponse({
+      success: true,
+      data: {
+        profile: {
+          id: 'cust-frozen',
+          first_name: 'Kemi',
+          last_name: 'Alabi',
+          email: 'kemi@example.com',
+          account_status: 'BLOCKED',
+          frozen_by_customer: true,
+          frozen_at: '2026-12-01T09:14:22.000Z',
+        },
+      },
+    });
+    expect(profile.user.frozenByCustomer).toBe(true);
+    expect(profile.user.frozenAt).toBe('2026-12-01T09:14:22.000Z');
+
+    const unfrozen = parseUnfreezeCustomerResponse({
+      id: 'row-1',
+      user_id: 'cust-frozen',
+      from_status: 'BLOCKED',
+      to_status: 'INACTIVE',
+      reason: 'Called the customer; phone recovered and identity confirmed',
+      changed_by: 'super-admin-1',
+      changed_by_email: 'super@sfcl.com',
+      created_at: '2026-12-02T11:00:00.000Z',
+    });
+    expect(unfrozen).toMatchObject({
+      fromStatus: 'BLOCKED',
+      toStatus: 'INACTIVE',
+      changedByEmail: 'super@sfcl.com',
+    });
   });
 });

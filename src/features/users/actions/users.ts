@@ -5,6 +5,8 @@ import type {
   CustomerActivityUnavailable,
   CustomerOverviewSummary,
   CustomerProfile,
+  CustomerStatusHistoryItem,
+  CustomerTabPage,
   PaginatedCustomers,
 } from '../types/user';
 import {
@@ -12,21 +14,26 @@ import {
   buildCustomerOverviewSummary,
   buildCustomersQueryString,
   parseAdminUsersResponse,
+  parseCustomerDetailResponse,
+  parseCustomerInvestmentsTabResponse,
+  parseCustomerLoansTabResponse,
+  parseCustomerOverviewReportResponse,
+  parseCustomerStatusHistoryResponse,
+  parseCustomerTransactionsTabResponse,
   parseCustomersResponse,
 } from '../mappers';
+import type { Investment } from '@/features/investments';
+import type { Loan } from '@/features/loans';
+import type { Transaction } from '@/features/transactions';
 import { getInvestments } from '@/features/investments/server';
 import {
   collectAllLoanPages,
   getDemoLoans,
   getLoans,
-  isLeaseLoan,
   isLiveLoansApi,
 } from '@/features/loans/server';
 import { getTransactions } from '@/features/transactions/server';
 import { authenticatedServerFetch } from '@/lib/server/auth-session';
-import type { Investment } from '@/features/investments';
-import type { Loan } from '@/features/loans';
-import type { Transaction } from '@/features/transactions';
 
 /**
  * Seed rows mirror the design inspection. Additional generated records are kept
@@ -142,39 +149,30 @@ export async function getAdminUsers(): Promise<AdminUser[]> {
 }
 
 /**
- * Computes overview card counts from `/api/user/admin` and `/api/user/user/all`.
- * Temporary aggregation until a dedicated customer summary endpoint is available.
+ * Fetches overview card counts from `GET /api/user/admin/reports/customers`.
  */
 export async function getCustomerOverviewSummary(
-  firstPageCustomers?: PaginatedCustomers,
+  _firstPageCustomers?: PaginatedCustomers,
   admins?: AdminUser[],
 ): Promise<CustomerOverviewSummary> {
-  const resolvedAdmins = admins ?? (await getAdminUsers().catch(() => []));
-
   if (!isLiveUsersApi()) {
+    const resolvedAdmins = admins ?? (await getAdminUsers().catch(() => []));
     return buildCustomerOverviewSummary(MOCK_CUSTOMERS, resolvedAdmins);
   }
 
-  const perPage = 100;
-  const seedPage =
-    firstPageCustomers && firstPageCustomers.meta.lastPage === 1
-      ? firstPageCustomers
-      : await getCustomers({ page: 1, per_page: perPage });
-  const allCustomers = [...seedPage.data];
-
-  const maxSummaryPages = 5;
-  const pagesToFetch = Math.min(seedPage.meta.lastPage, maxSummaryPages);
-  if (pagesToFetch > 1) {
-    const remaining = Array.from({ length: pagesToFetch - 1 }, (_, index) =>
-      getCustomers({ page: index + 2, per_page: perPage }),
-    );
-    const results = await Promise.all(remaining);
-    for (const pageResult of results) {
-      allCustomers.push(...pageResult.data);
-    }
+  const response = await authenticatedServerFetch('/api/user/admin/reports/customers');
+  if (!response.ok) {
+    throw new Error('Unable to load customer overview. Please try again.');
   }
 
-  return buildCustomerOverviewSummary(allCustomers, resolvedAdmins);
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error('Unable to load customer overview. Please try again.');
+  }
+
+  return parseCustomerOverviewReportResponse(payload);
 }
 
 export async function getUsers(): Promise<AdminUser[]> {
@@ -256,43 +254,120 @@ export const getCustomerActivity = cache(async function getCustomerActivity(
 });
 
 export async function getCustomerProfile(id: string): Promise<CustomerProfile | null> {
-  const users = isLiveUsersApi()
-    ? (await getCustomers({ page: 1, per_page: 100 })).data
-    : MOCK_USERS;
-  const user = users.find((candidate) => candidate.id === id);
-  if (!user) return null;
+  if (!isLiveUsersApi()) {
+    const user = MOCK_USERS.find((candidate) => candidate.id === id);
+    if (!user) return null;
+    const numericSuffix = user.id.replace(/\D/g, '').padStart(4, '0');
+    return {
+      user,
+      customerRef: user.customerRef || `SFCL-${numericSuffix}`,
+      accountNumber: `200${numericSuffix.slice(-7).padStart(7, '0')}`,
+      bvnVerified: user.bvnVerified ?? user.status === 'active',
+      lastLogin: user.lastLogin || user.joinedDate,
+      accountBalance: user.walletBalance ?? 0,
+      investmentPortfolio: { total: 0, activeCount: 0, totalCount: 0 },
+      loans: { total: 0, activeCount: 0, totalCount: 0 },
+      lease: { total: 0, activeCount: 0, totalCount: 0 },
+      transactionsCount: 0,
+      transactionsVolume: 0,
+    };
+  }
 
-  const { transactions, investments, loans } = await getCustomerActivity(user.email, user.id);
-  const numericSuffix = user.id.replace(/\D/g, '').padStart(4, '0');
-  const nonLeaseLoans = loans.filter((loan) => !isLeaseLoan(loan));
-  const leaseLoans = loans.filter((loan) => isLeaseLoan(loan));
-  const isActiveLoanStatus = (loan: (typeof loans)[number]) =>
-    loan.status === 'active' || loan.status === 'disbursed';
-  const runningInvestments = investments.filter((inv) => inv.status === 'running');
+  let response: Response;
+  try {
+    response = await authenticatedServerFetch(`/api/user/admin/customers/${encodeURIComponent(id)}`);
+  } catch {
+    throw new Error('Unable to load customer profile. Please try again.');
+  }
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new Error('Unable to load customer profile. Please try again.');
+  }
 
-  return {
-    user,
-    customerRef: user.customerRef || `SFCL-${numericSuffix}`,
-    accountNumber: `200${numericSuffix.slice(-7).padStart(7, '0')}`,
-    bvnVerified: user.bvnVerified ?? user.status === 'active',
-    lastLogin: user.lastLogin || user.joinedDate,
-    accountBalance: user.walletBalance ?? 0,
-    investmentPortfolio: {
-      total: investments.reduce((sum, inv) => sum + inv.amount, 0),
-      activeCount: runningInvestments.length,
-      totalCount: investments.length,
-    },
-    loans: {
-      total: nonLeaseLoans.reduce((sum, loan) => sum + loan.amount, 0),
-      activeCount: nonLeaseLoans.filter(isActiveLoanStatus).length,
-      totalCount: nonLeaseLoans.length,
-    },
-    lease: {
-      total: leaseLoans.reduce((sum, loan) => sum + loan.amount, 0),
-      activeCount: leaseLoans.filter(isActiveLoanStatus).length,
-      totalCount: leaseLoans.length,
-    },
-    transactionsCount: transactions.length,
-    transactionsVolume: transactions.reduce((sum, txn) => sum + txn.amount, 0),
-  };
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error('Unable to load customer profile. Please try again.');
+  }
+
+  return parseCustomerDetailResponse(payload);
+}
+
+export async function getCustomerTransactionsTab(
+  id: string,
+  customer: { name: string; email: string },
+  params: CustomerListParams = {},
+): Promise<CustomerTabPage<Transaction>> {
+  const perPage = params.per_page ?? 20;
+  const query = buildCustomersQueryString({ page: params.page ?? 1, per_page: perPage });
+  try {
+    const response = await authenticatedServerFetch(
+      `/api/user/admin/customers/${encodeURIComponent(id)}/transactions?${query}`,
+    );
+    if (!response.ok) {
+      return { items: [], page: 1, perPage, total: 0, totalPages: 1 };
+    }
+    const payload: unknown = await response.json();
+    return parseCustomerTransactionsTabResponse(payload, customer);
+  } catch {
+    return { items: [], page: 1, perPage, total: 0, totalPages: 1 };
+  }
+}
+
+export async function getCustomerInvestmentsTab(
+  id: string,
+  customer: { id: string; name: string; email: string },
+  params: CustomerListParams = {},
+): Promise<CustomerTabPage<Investment>> {
+  const perPage = params.per_page ?? 20;
+  const query = buildCustomersQueryString({ page: params.page ?? 1, per_page: perPage });
+  try {
+    const response = await authenticatedServerFetch(
+      `/api/user/admin/customers/${encodeURIComponent(id)}/investments?${query}`,
+    );
+    if (!response.ok) {
+      return { items: [], page: 1, perPage, total: 0, totalPages: 1 };
+    }
+    const payload: unknown = await response.json();
+    return parseCustomerInvestmentsTabResponse(payload, customer);
+  } catch {
+    return { items: [], page: 1, perPage, total: 0, totalPages: 1 };
+  }
+}
+
+export async function getCustomerLoansTab(
+  id: string,
+  kind: 'loan' | 'lease',
+  customer: { name: string; email: string },
+  params: CustomerListParams = {},
+): Promise<CustomerTabPage<Loan>> {
+  const perPage = params.per_page ?? 20;
+  const query = buildCustomersQueryString({ page: params.page ?? 1, per_page: perPage });
+  try {
+    const response = await authenticatedServerFetch(
+      `/api/user/admin/customers/${encodeURIComponent(id)}/loans?kind=${kind}&${query}`,
+    );
+    if (!response.ok) {
+      return { items: [], page: 1, perPage, total: 0, totalPages: 1 };
+    }
+    const payload: unknown = await response.json();
+    return parseCustomerLoansTabResponse(payload, customer);
+  } catch {
+    return { items: [], page: 1, perPage, total: 0, totalPages: 1 };
+  }
+}
+
+export async function getCustomerStatusHistory(id: string): Promise<CustomerStatusHistoryItem[]> {
+  if (!isLiveUsersApi()) return [];
+  try {
+    const response = await authenticatedServerFetch(
+      `/api/user/admin/customers/${encodeURIComponent(id)}/status-history`,
+    );
+    if (!response.ok) return [];
+    const payload: unknown = await response.json();
+    return parseCustomerStatusHistoryResponse(payload);
+  } catch {
+    return [];
+  }
 }

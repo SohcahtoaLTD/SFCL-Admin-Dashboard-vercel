@@ -1,7 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { matchesDateRangeFilter, type SharedDateRangePreset } from '@/lib/filters';
 import {
+  fetchAllLoansClient,
   fetchLoansClient,
   fetchLoansSummaryClient,
   updateLoanStatusClient,
@@ -19,6 +21,38 @@ import type {
 
 export type LoanCategoryFilter = 'all' | ApiLoanCategory;
 export type LoanStatusFilter = 'all' | ApiLoanStatus;
+
+export interface LoanAdvancedFilters {
+  dateRange: SharedDateRangePreset;
+  dateFrom: string;
+  dateTo: string;
+  minAmount: string;
+  maxAmount: string;
+}
+
+export const DEFAULT_LOAN_ADVANCED_FILTERS: LoanAdvancedFilters = {
+  dateRange: 'all',
+  dateFrom: '',
+  dateTo: '',
+  minAmount: '',
+  maxAmount: '',
+};
+
+function matchesLoanAdvancedFilters(loan: Loan, filters: LoanAdvancedFilters): boolean {
+  if (!matchesDateRangeFilter(loan.requested, filters)) return false;
+
+  if (filters.minAmount.trim() !== '') {
+    const minAmount = Number(filters.minAmount);
+    if (Number.isFinite(minAmount) && loan.amount < minAmount) return false;
+  }
+
+  if (filters.maxAmount.trim() !== '') {
+    const maxAmount = Number(filters.maxAmount);
+    if (Number.isFinite(maxAmount) && loan.amount > maxAmount) return false;
+  }
+
+  return true;
+}
 
 const MOCK_PAGE_SIZE = 10;
 
@@ -68,37 +102,86 @@ export function useLoansTable({
 }: UseLoansTableOptions) {
   const [category, setCategory] = useState<LoanCategoryFilter>('all');
   const [status, setStatus] = useState<LoanStatusFilter>('all');
+  const [advancedFilters, setAdvancedFilters] = useState<LoanAdvancedFilters>(
+    DEFAULT_LOAN_ADVANCED_FILTERS,
+  );
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(initialData.meta.page || 1);
   const [selected, setSelected] = useState<Loan | null>(null);
   const [statusOverrides, setStatusOverrides] = useState<Record<string, LoanStatus>>({});
 
   const [pageData, setPageData] = useState<PaginatedLoans>(initialData);
+  const [clientFilterPool, setClientFilterPool] = useState<{
+    key: string;
+    items: Loan[];
+    truncated: boolean;
+    error: string | null;
+  }>({
+    key: '',
+    items: [],
+    truncated: false,
+    error: null,
+  });
   const [summary, setSummary] = useState<LoanSummary>(initialSummary);
   const [isLoading, setIsLoading] = useState(false);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
   const [retryNonce, setRetryNonce] = useState(0);
-  const isInitialMount = useRef(true);
 
-  const [appliedFilters, setAppliedFilters] = useState({ category, status, search });
+  const [appliedFilters, setAppliedFilters] = useState({ category, status, advancedFilters, search });
   if (
     appliedFilters.category !== category ||
     appliedFilters.status !== status ||
+    appliedFilters.advancedFilters !== advancedFilters ||
     appliedFilters.search !== search
   ) {
-    setAppliedFilters({ category, status, search });
+    setAppliedFilters({ category, status, advancedFilters, search });
     setPage(1);
   }
+
+  const trimmedSearch = search.trim();
+  const hasAdvancedFilters =
+    advancedFilters.dateRange !== 'all' ||
+    advancedFilters.dateFrom !== '' ||
+    advancedFilters.dateTo !== '' ||
+    advancedFilters.minAmount.trim() !== '' ||
+    advancedFilters.maxAmount.trim() !== '';
+  const isLiveClientFiltered = isLiveApi && (trimmedSearch.length > 0 || hasAdvancedFilters);
+  const clientFilterPoolKey = `${category}:${status}:${retryNonce}`;
+
+  const lastAppliedQueryRef = useRef({ page, category, status, retryNonce });
 
   useEffect(() => {
     if (!isLiveApi) return;
 
-    if (isInitialMount.current && retryNonce === 0) {
-      isInitialMount.current = false;
+    const controller = new AbortController();
+    fetchLoansSummaryClient(controller.signal)
+      .then((nextSummary) => {
+        if (!controller.signal.aborted) {
+          setSummary(nextSummary);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      controller.abort();
+    };
+  }, [isLiveApi, retryNonce]);
+
+  useEffect(() => {
+    if (!isLiveApi || isLiveClientFiltered) return;
+
+    const prev = lastAppliedQueryRef.current;
+    const isInitialUnchanged =
+      prev.page === page &&
+      prev.category === category &&
+      prev.status === status &&
+      prev.retryNonce === retryNonce &&
+      retryNonce === 0;
+    if (isInitialUnchanged) {
       return;
     }
-    isInitialMount.current = false;
+    lastAppliedQueryRef.current = { page, category, status, retryNonce };
 
     const controller = new AbortController();
     const params = buildLoanServerParams({ page, category, status });
@@ -106,17 +189,8 @@ export function useLoansTable({
     setIsLoading(true);
     setError(null);
 
-    const summaryPromise =
-      retryNonce > 0
-        ? fetchLoansSummaryClient(controller.signal).then((nextSummary) => {
-            if (!controller.signal.aborted) {
-              setSummary(nextSummary);
-            }
-          })
-        : Promise.resolve();
-
-    Promise.all([fetchLoansClient(params, controller.signal), summaryPromise])
-      .then(([result]) => {
+    fetchLoansClient(params, controller.signal)
+      .then((result) => {
         if (!controller.signal.aborted) {
           setPageData(result);
         }
@@ -135,7 +209,41 @@ export function useLoansTable({
     return () => {
       controller.abort();
     };
-  }, [isLiveApi, page, category, status, retryNonce]);
+  }, [isLiveApi, isLiveClientFiltered, page, category, status, retryNonce]);
+
+  useEffect(() => {
+    if (!isLiveClientFiltered) return;
+    if (clientFilterPool.key === clientFilterPoolKey) return;
+
+    const controller = new AbortController();
+
+    fetchAllLoansClient(
+      {
+        ...(category !== 'all' ? { category } : {}),
+        ...(status !== 'all' ? { status } : {}),
+      },
+      controller.signal,
+    )
+      .then(({ items, truncated }) => {
+        if (!controller.signal.aborted) {
+          setClientFilterPool({ key: clientFilterPoolKey, items, truncated, error: null });
+        }
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return;
+        const message = err instanceof Error ? err.message : 'Unable to load loans. Please try again.';
+        setClientFilterPool((prev) => ({
+          key: clientFilterPoolKey,
+          items: prev.items,
+          truncated: prev.truncated,
+          error: message,
+        }));
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [isLiveClientFiltered, clientFilterPool.key, clientFilterPoolKey, category, status]);
 
   const retry = useCallback(() => {
     setRetryNonce((value) => value + 1);
@@ -168,6 +276,7 @@ export function useLoansTable({
           const allowed = MOCK_STATUS_MATCH[status] ?? [normalizeLoanStatus(status)];
           if (!allowed.includes(loan.status)) return false;
         }
+        if (!matchesLoanAdvancedFilters(loan, advancedFilters)) return false;
         if (
           query.length > 0 &&
           !loan.customerName.toLowerCase().includes(query) &&
@@ -180,34 +289,70 @@ export function useLoansTable({
         }
         return true;
       });
-  }, [isLiveApi, mockLoansWithOverrides, category, status, search]);
+  }, [isLiveApi, mockLoansWithOverrides, category, status, advancedFilters, search]);
 
   const liveRows = useMemo(() => {
     if (!isLiveApi) return [];
-    const query = search.trim().toLowerCase();
-    const withOverrides = pageData.data.map((loan) =>
+    const query = trimmedSearch.toLowerCase();
+    const source = isLiveClientFiltered
+      ? clientFilterPool.key === clientFilterPoolKey
+        ? clientFilterPool.items
+        : []
+      : pageData.data;
+    const withOverrides = source.map((loan) =>
       statusOverrides[loan.id] ? { ...loan, status: statusOverrides[loan.id] } : loan,
     );
 
-    if (!query) return withOverrides;
-    return withOverrides.filter(
-      (loan) =>
-        loan.customerName.toLowerCase().includes(query) ||
-        loan.customerEmail.toLowerCase().includes(query) ||
-        loan.reference.toLowerCase().includes(query) ||
-        loan.product.toLowerCase().includes(query) ||
-        (loan.productName ?? '').toLowerCase().includes(query),
-    );
-  }, [isLiveApi, pageData.data, statusOverrides, search]);
+    if (!isLiveClientFiltered) return withOverrides;
 
+    return withOverrides.filter((loan) => {
+      if (!matchesLoanAdvancedFilters(loan, advancedFilters)) return false;
+      if (
+        query.length > 0 &&
+        !loan.customerName.toLowerCase().includes(query) &&
+        !loan.customerEmail.toLowerCase().includes(query) &&
+        !loan.reference.toLowerCase().includes(query) &&
+        !loan.product.toLowerCase().includes(query) &&
+        !(loan.productName ?? '').toLowerCase().includes(query)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [
+    isLiveApi,
+    isLiveClientFiltered,
+    clientFilterPool,
+    clientFilterPoolKey,
+    pageData.data,
+    statusOverrides,
+    advancedFilters,
+    trimmedSearch,
+  ]);
+
+  const perPage = isLiveApi ? pageData.meta.perPage || DEFAULT_LOANS_PER_PAGE : MOCK_PAGE_SIZE;
   const pageCount = isLiveApi
-    ? Math.max(1, pageData.meta.lastPage)
+    ? isLiveClientFiltered
+      ? Math.max(1, Math.ceil(liveRows.length / perPage))
+      : Math.max(1, pageData.meta.lastPage)
     : Math.max(1, Math.ceil(mockRows.length / MOCK_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
 
   const visibleRows = useMemo(
-    () => (isLiveApi ? liveRows : mockRows.slice((page - 1) * MOCK_PAGE_SIZE, page * MOCK_PAGE_SIZE)),
-    [isLiveApi, liveRows, mockRows, page],
+    () =>
+      isLiveApi
+        ? isLiveClientFiltered
+          ? liveRows.slice((currentPage - 1) * perPage, currentPage * perPage)
+          : liveRows
+        : mockRows.slice((currentPage - 1) * MOCK_PAGE_SIZE, currentPage * MOCK_PAGE_SIZE),
+    [isLiveApi, isLiveClientFiltered, liveRows, mockRows, currentPage, perPage],
   );
+
+  const totalCount = isLiveApi
+    ? isLiveClientFiltered
+      ? liveRows.length
+      : pageData.meta.total
+    : mockRows.length;
 
   const updateLoanStatus = useCallback(
     async (loan: Loan, nextStatus: ApiLoanStatus, reason?: string) => {
@@ -232,18 +377,25 @@ export function useLoansTable({
     setCategory,
     status,
     setStatus,
+    advancedFilters,
+    setAdvancedFilters,
     search,
     setSearch,
-    page,
+    page: currentPage,
     setPage,
-    perPage: isLiveApi ? pageData.meta.perPage : MOCK_PAGE_SIZE,
+    perPage,
     pageCount,
     visibleRows,
-    totalCount: isLiveApi ? pageData.meta.total : mockRows.length,
+    totalCount,
     summary: mockSummary ?? summary,
-    isLoading,
+    isLoading: isLiveClientFiltered ? clientFilterPool.key !== clientFilterPoolKey : isLoading,
     isUpdatingStatus,
-    error,
+    error: isLiveClientFiltered ? clientFilterPool.error : error,
+    /** True when search and filters only cover the first `MAX_COLLECTION_ROWS` records. */
+    isTruncated:
+      isLiveClientFiltered &&
+      clientFilterPool.key === clientFilterPoolKey &&
+      clientFilterPool.truncated,
     retry,
     selected,
     setSelected,
