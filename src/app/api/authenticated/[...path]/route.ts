@@ -19,6 +19,15 @@ const ALLOWED_ENDPOINTS = new Set([
   '/api/save-invest/investment/subscriptions',
 ]);
 const UUID_SEGMENT = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+/**
+ * Only addresses a screen in this app calls. Add an address in the change that adds its
+ * screen: anything listed here can be reached by any signed-in staff browser session.
+ */
+const ADMIN_SUPPORT_REQUESTS_ENDPOINT = '/api/user/admin/support-requests';
+const ADMIN_SUPPORT_REQUEST_DETAIL_PATTERN = new RegExp(
+  `^/api/user/admin/support-requests/${UUID_SEGMENT}$`,
+  'i',
+);
 const LOAN_DETAIL_ENDPOINT_PATTERN = new RegExp(`^/api/loans/${UUID_SEGMENT}$`, 'i');
 const LOAN_STATUS_ENDPOINT_PATTERN = new RegExp(`^/api/loans/${UUID_SEGMENT}/status$`, 'i');
 const LOAN_STATEMENT_REQUESTS_PATTERN = new RegExp(
@@ -38,6 +47,10 @@ function isAllowedEndpoint(endpoint: string, method: string): boolean {
     if (endpoint === '/api/loans/documents/presign' || endpoint === '/api/loans/documents/upload') {
       return method === 'POST';
     }
+    return true;
+  }
+  if (endpoint === ADMIN_SUPPORT_REQUESTS_ENDPOINT) return method === 'GET';
+  if ((method === 'GET' || method === 'PATCH') && ADMIN_SUPPORT_REQUEST_DETAIL_PATTERN.test(endpoint)) {
     return true;
   }
   if (method === 'GET' && LOAN_DETAIL_ENDPOINT_PATTERN.test(endpoint)) return true;
@@ -86,11 +99,23 @@ async function proxy(request: Request, context: { params: Promise<{ path: string
     headers.set(name, value);
   }
 
-  const upstream = await authenticatedServerFetch(targetPath, {
-    method,
-    headers,
-    ...(body ? { body } : {}),
-  });
+  let upstream: Response;
+  try {
+    upstream = await authenticatedServerFetch(targetPath, {
+      method,
+      headers,
+      ...(body ? { body } : {}),
+    });
+  } catch {
+    return Response.json(
+      {
+        success: false,
+        error: { message: 'Unable to reach the server. Please try again.' },
+        meta: { statusCode: 502 },
+      },
+      { status: 502 },
+    );
+  }
   const responseHeaders = new Headers({ 'Cache-Control': 'private, no-store, max-age=0' });
   const upstreamContentType = upstream.headers.get('content-type');
   if (upstreamContentType) responseHeaders.set('content-type', upstreamContentType);

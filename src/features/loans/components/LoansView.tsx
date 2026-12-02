@@ -301,11 +301,8 @@ function LoansView({
 
   const summaryByCategory = new Map(summary.categories.map((item) => [item.category, item]));
 
-  const statementTabCount =
-    statementQueue.status === 'REQUESTED' ? statementQueue.totalCount : statementQueue.pendingTotal;
-
   const tabs: CategoryTab[] = [
-    { value: 'all', label: 'All', count: summary.totalApplications + statementTabCount },
+    { value: 'all', label: 'All', count: summary.totalApplications },
     ...TAB_CATEGORY_ORDER.map((cat) => {
       const item = summaryByCategory.get(cat);
       return {
@@ -314,11 +311,6 @@ function LoansView({
         count: item?.totalApplications ?? 0,
       };
     }),
-    {
-      value: 'statement-requests',
-      label: 'Statement requests',
-      count: statementTabCount,
-    },
   ];
 
   const categoryCards = CATEGORY_ORDER.map((cat) => {
@@ -359,10 +351,6 @@ function LoansView({
   );
 
   function handleTabChange(nextValue: string) {
-    if (nextValue === 'statement-requests') {
-      setViewMode('statement-requests');
-      return;
-    }
     setViewMode('applications');
     setCategory(nextValue as LoanCategoryFilter);
   }
@@ -389,8 +377,17 @@ function LoansView({
 
   const hasActiveFilters = search.trim() !== '' || category !== 'all' || status !== 'all';
   const isUnfilteredEmpty = !isLoading && !error && visibleRows.length === 0 && !hasActiveFilters;
-  const activeTabValue = viewMode === 'statement-requests' ? 'statement-requests' : category;
+  // No category tab is selected while statement requests are shown: that list is not
+  // filtered by category, so highlighting one would mislead.
+  const activeTabValue = viewMode === 'statement-requests' ? '' : category;
   const hasStatementSearch = statementSearch.trim() !== '';
+  // Pending requests waiting on staff, the count the old "Statement requests" tab showed.
+  const pendingStatementCount =
+    statementQueue.status === 'REQUESTED' ? statementQueue.totalCount : statementQueue.pendingTotal;
+  // Keep the toolbar (and so the Loan statements pill) reachable when there are statement
+  // requests to handle, even if there are no loan applications yet.
+  const showToolbar =
+    viewMode === 'statement-requests' || !isUnfilteredEmpty || pendingStatementCount > 0;
 
   return (
     <div className="flex flex-col gap-6 px-4 py-4 sm:px-6 lg:px-8 lg:py-5">
@@ -414,40 +411,77 @@ function LoansView({
           onChange={handleTabChange}
         />
 
-        {viewMode === 'applications' ? (
-          <>
-            {!isUnfilteredEmpty && (
-              <div className="flex flex-col gap-3 border-b border-neutral-25 px-5 py-4 md:flex-row md:items-center md:justify-between">
-                <div role="group" aria-label="Loan status" className="flex flex-wrap gap-2.5">
-                  {STATUS_OPTIONS.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => setStatus(option.value)}
-                      aria-pressed={status === option.value}
-                      className={cn(
-                        'h-[30px] shrink-0 rounded-full border px-5 py-1 font-body text-[11px] font-bold leading-[140%] transition-colors',
-                        status === option.value
-                          ? 'border-ink-strong bg-ink-strong text-base-white'
-                          : 'border-neutral-50 bg-base-white text-ink-strong hover:bg-cream-dark',
-                      )}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="flex h-10 w-full min-w-0 items-center gap-2.5 rounded-full border border-neutral-25 bg-base-white px-3.5 focus-within:outline-3 focus-within:outline-primary-200 sm:w-[17rem] lg:w-[18rem]">
-                    <span className="sr-only">Search loans</span>
-                    <SearchNormal1 size={18} variant="Linear" className="shrink-0 text-neutral-400" aria-hidden="true" />
-                    <input
-                      type="search"
-                      value={search}
-                      onChange={(event) => setSearch(event.target.value)}
-                      placeholder="Search"
-                      className="min-w-0 flex-1 bg-transparent font-body text-sm text-ink-strong outline-none placeholder:text-neutral-300"
-                    />
-                  </label>
+        {showToolbar && (
+          <div className="flex flex-col gap-3 border-b border-neutral-25 px-5 py-4 md:flex-row md:items-center md:justify-between">
+            <div role="group" aria-label="Loan status" className="flex flex-wrap items-center gap-2.5">
+              {STATUS_OPTIONS.map((option) => {
+                const isActive = viewMode === 'applications' && status === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => {
+                      setViewMode('applications');
+                      setStatus(option.value);
+                    }}
+                    aria-pressed={isActive}
+                    className={cn(
+                      'h-[30px] shrink-0 rounded-full border px-5 py-1 font-body text-[11px] font-bold leading-[140%] transition-colors',
+                      isActive
+                        ? 'border-ink-strong bg-ink-strong text-base-white'
+                        : 'border-neutral-50 bg-base-white text-ink-strong hover:bg-cream-dark',
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setViewMode('statement-requests')}
+                aria-pressed={viewMode === 'statement-requests'}
+                className={cn(
+                  'inline-flex h-[30px] shrink-0 items-center rounded-full border px-5 py-1 font-body text-[11px] font-bold leading-[140%] transition-colors',
+                  viewMode === 'statement-requests'
+                    ? 'border-ink-strong bg-ink-strong text-base-white'
+                    : 'border-neutral-50 bg-base-white text-ink-strong hover:bg-cream-dark',
+                )}
+              >
+                Loan statements
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'ml-1.5 inline-flex items-center justify-center rounded-full px-1.5 py-0.5 font-body text-[8.8px] leading-normal font-bold',
+                    viewMode === 'statement-requests'
+                      ? 'bg-base-white text-ink-strong'
+                      : 'bg-neutral-50 text-neutral-800',
+                  )}
+                >
+                  {pendingStatementCount}
+                </span>
+                <span className="sr-only">, {pendingStatementCount} pending</span>
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex h-10 w-full min-w-0 items-center gap-2.5 rounded-full border border-neutral-25 bg-base-white px-3.5 focus-within:outline-3 focus-within:outline-primary-200 sm:w-[17rem] lg:w-[18rem]">
+                <span className="sr-only">
+                  {viewMode === 'statement-requests' ? 'Search statement requests' : 'Search loans'}
+                </span>
+                <SearchNormal1 size={18} variant="Linear" className="shrink-0 text-neutral-400" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={viewMode === 'statement-requests' ? statementSearch : search}
+                  onChange={(event) =>
+                    viewMode === 'statement-requests'
+                      ? setStatementSearch(event.target.value)
+                      : setSearch(event.target.value)
+                  }
+                  placeholder="Search"
+                  className="min-w-0 flex-1 bg-transparent font-body text-sm text-ink-strong outline-none placeholder:text-neutral-300"
+                />
+              </label>
+              {viewMode === 'applications' && (
+                <>
                   <LoansFilterPanel
                     category={category}
                     status={status}
@@ -460,14 +494,19 @@ function LoansView({
                     type="button"
                     onClick={() => exportLoansToCsv(visibleRows)}
                     disabled={visibleRows.length === 0}
-                    className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-neutral-50 bg-white px-4 font-body text-sm font-bold text-ink-strong hover:bg-cream-dark disabled:pointer-events-none disabled:opacity-50"
+                    className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-neutral-50 bg-base-white px-4 font-body text-sm font-bold text-ink-strong hover:bg-cream-dark disabled:pointer-events-none disabled:opacity-50"
                   >
                     <Image src="/export-csv.svg" alt="" width={16} height={16} />
                     Export CSV
                   </button>
-                </div>
-              </div>
-            )}
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {viewMode === 'applications' ? (
+          <>
 
             {error && !isLoading ? (
               <ErrorState
@@ -560,8 +599,8 @@ function LoansView({
           </>
         ) : (
           <>
-            <div className="flex flex-col gap-3 border-b border-neutral-25 px-5 py-4 md:flex-row md:items-center md:justify-between">
-              <div role="group" aria-label="Statement request status" className="flex flex-wrap gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5 border-b border-neutral-25 bg-cream-dark/40 px-5 py-2.5">
+              <div role="group" aria-label="Statement request status" className="flex flex-wrap items-center gap-2">
                 {STATEMENT_STATUS_OPTIONS.map((option) => (
                   <button
                     key={option.value}
@@ -569,7 +608,7 @@ function LoansView({
                     onClick={() => statementQueue.setStatus(option.value)}
                     aria-pressed={statementQueue.status === option.value}
                     className={cn(
-                      'h-[30px] shrink-0 rounded-full border px-5 py-1 font-body text-[11px] font-bold leading-[140%] transition-colors',
+                      'h-[28px] shrink-0 rounded-full border px-4 py-1 font-body text-[11px] font-bold leading-[140%] transition-colors',
                       statementQueue.status === option.value
                         ? 'border-ink-strong bg-ink-strong text-base-white'
                         : 'border-neutral-50 bg-base-white text-ink-strong hover:bg-cream-dark',
@@ -578,19 +617,6 @@ function LoansView({
                     {option.label}
                   </button>
                 ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="flex h-10 w-full min-w-0 items-center gap-2.5 rounded-full border border-neutral-25 bg-base-white px-3.5 focus-within:outline-3 focus-within:outline-primary-200 sm:w-[17rem] lg:w-[18rem]">
-                  <span className="sr-only">Search statement requests</span>
-                  <SearchNormal1 size={18} variant="Linear" className="shrink-0 text-neutral-400" aria-hidden="true" />
-                  <input
-                    type="search"
-                    value={statementSearch}
-                    onChange={(event) => setStatementSearch(event.target.value)}
-                    placeholder="Search"
-                    className="min-w-0 flex-1 bg-transparent font-body text-sm text-ink-strong outline-none placeholder:text-neutral-300"
-                  />
-                </label>
               </div>
             </div>
 

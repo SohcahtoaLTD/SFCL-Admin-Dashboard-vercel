@@ -5,7 +5,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { LogoutCurve } from 'iconsax-reactjs';
-import { XIcon } from 'lucide-react';
+import { LifeBuoy, XIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -15,7 +15,7 @@ import { showErrorToast, showSuccessToast } from '@/lib/notify';
 interface NavItem {
   label: string;
   href: string;
-  iconSrc: string;
+  iconSrc?: string;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -23,6 +23,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Customers', href: '/customers', iconSrc: '/users-sidebar.svg' },
   { label: 'Investments', href: '/investments', iconSrc: '/investments-sidebar.svg' },
   { label: 'Loans', href: '/loans', iconSrc: '/loans-sidebar.svg' },
+  { label: 'Support', href: '/support' },
 ];
 
 function NavLink({ label, href, iconSrc, onNavigate }: NavItem & { onNavigate?: () => void }) {
@@ -41,23 +42,34 @@ function NavLink({ label, href, iconSrc, onNavigate }: NavItem & { onNavigate?: 
           : 'text-neutral-400 hover:bg-base-white/5 hover:text-neutral-25',
       )}
     >
-      <span
-        aria-hidden="true"
-        className={cn(
-          'size-5 shrink-0 bg-neutral-400 transition-colors duration-200',
-          active ? 'bg-neutral-25' : 'group-hover:bg-neutral-25',
-        )}
-        style={{
-          maskImage: `url("${iconSrc}")`,
-          maskRepeat: 'no-repeat',
-          maskPosition: 'center',
-          maskSize: 'contain',
-          WebkitMaskImage: `url("${iconSrc}")`,
-          WebkitMaskRepeat: 'no-repeat',
-          WebkitMaskPosition: 'center',
-          WebkitMaskSize: 'contain',
-        }}
-      />
+      {iconSrc ? (
+        <span
+          aria-hidden="true"
+          className={cn(
+            'size-5 shrink-0 bg-neutral-400 transition-colors duration-200',
+            active ? 'bg-neutral-25' : 'group-hover:bg-neutral-25',
+          )}
+          style={{
+            maskImage: `url("${iconSrc}")`,
+            maskRepeat: 'no-repeat',
+            maskPosition: 'center',
+            maskSize: 'contain',
+            WebkitMaskImage: `url("${iconSrc}")`,
+            WebkitMaskRepeat: 'no-repeat',
+            WebkitMaskPosition: 'center',
+            WebkitMaskSize: 'contain',
+          }}
+        />
+      ) : (
+        <LifeBuoy
+          aria-hidden="true"
+          size={20}
+          className={cn(
+            'shrink-0 transition-colors duration-200',
+            active ? 'text-neutral-25' : 'text-neutral-400 group-hover:text-neutral-25',
+          )}
+        />
+      )}
       {label}
       <span
         aria-hidden="true"
@@ -138,6 +150,7 @@ function Sidebar({ open = false, onClose, returnFocusRef }: SidebarProps) {
     <button
       type="button"
       tabIndex={-1}
+      aria-hidden={!open}
       aria-label="Close menu"
       onClick={onClose}
       className={cn(
@@ -162,7 +175,7 @@ function Sidebar({ open = false, onClose, returnFocusRef }: SidebarProps) {
         width={140}
         height={51}
         priority
-        className="h-8 w-auto w-[108.99999237060547px] h-[39.878047943115234px]"
+        className="h-10 w-auto"
       />
         <button
           ref={closeButtonRef}
