@@ -10,7 +10,6 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ErrorState } from '@/components/ui/error-state';
 import {
   Select,
   SelectContent,
@@ -23,6 +22,7 @@ import type {
   ChartPeriod,
   ProductVolumeTab,
   TransactionVolumeByPeriod,
+  TransactionVolumePoint,
 } from '../types/dashboard';
 import { formatChartAxisTick, formatDashboardCompactNaira } from '../utils';
 
@@ -50,20 +50,45 @@ const PRODUCT_LABELS: Record<ProductVolumeTab, string> = {
   lease: 'Lease',
 };
 
+const EMPTY_PERIOD_LABELS: Record<ChartPeriod, readonly string[]> = {
+  '7 days': ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+  '30 days': ['Wk 1', 'Wk 2', 'Wk 3', 'Wk 4'],
+  '12 months': ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+};
+
+function buildEmptyVolumeSeries(period: ChartPeriod): TransactionVolumePoint[] {
+  return EMPTY_PERIOD_LABELS[period].map((day) => ({
+    day,
+    investment: 0,
+    loans: 0,
+    lease: 0,
+  }));
+}
+
 interface VolumeTooltipProps {
   active?: boolean;
-  payload?: ReadonlyArray<{ value?: number }>;
+  payload?: ReadonlyArray<{ value?: number; payload?: { from?: string; to?: string } }>;
   label?: string;
+}
+
+function formatTooltipRange(from?: string, to?: string): string | null {
+  if (!from) return null;
+  if (!to || from === to) return from;
+  return `${from} – ${to}`;
 }
 
 function VolumeTooltip({ active, payload, label }: VolumeTooltipProps) {
   if (!active || !payload?.length) return null;
   const rawValue = payload[0]?.value;
   if (typeof rawValue !== 'number') return null;
+  const point = payload[0]?.payload;
+  const range = formatTooltipRange(point?.from, point?.to);
 
   return (
     <div className="rounded-md border border-neutral-25 bg-base-white px-3 py-2 shadow-sm">
-      <p className="font-body text-[11px] font-medium text-neutral-400">{label}</p>
+      <p className="font-body text-[11px] font-medium text-neutral-400">
+        {range ? `${label} (${range})` : label}
+      </p>
       <p className="font-numeric text-[13px] font-bold text-ink-strong tabular-nums">
         {formatDashboardCompactNaira(rawValue)}
       </p>
@@ -79,8 +104,9 @@ function TransactionVolumeChart({
   const [product, setProduct] = useState<ProductVolumeTab>('investment');
   const [period, setPeriod] = useState<ChartPeriod>('7 days');
   const gradientId = useId();
-  const data = dataByPeriod ? dataByPeriod[period] : null;
-  const lastPointIndex = data ? data.length - 1 : -1;
+  const rawPeriodData = dataByPeriod?.[period];
+  const data = rawPeriodData && rawPeriodData.length > 0 ? rawPeriodData : buildEmptyVolumeSeries(period);
+  const lastPointIndex = data.length - 1;
 
   return (
     <section
@@ -145,19 +171,12 @@ function TransactionVolumeChart({
         </div>
       </div>
 
-      {!data ? (
-        <ErrorState
-          heading="We couldn't load transaction volume"
-          description="Please sign in or try again."
-          className="min-h-[240px] flex-1 py-8"
-        />
-      ) : (
-        <div
-          className="min-h-0 flex-1"
-          role="img"
-          aria-label={`Area chart showing ${PRODUCT_LABELS[product].toLowerCase()} volume for ${PERIOD_SUBTITLE[period].toLowerCase()}`}
-        >
-          <ResponsiveContainer width="100%" height="100%">
+      <div
+        className="min-h-0 flex-1"
+        role="img"
+        aria-label={`Area chart showing ${PRODUCT_LABELS[product].toLowerCase()} volume for ${PERIOD_SUBTITLE[period].toLowerCase()}`}
+      >
+        <ResponsiveContainer width="100%" height="100%">
             <AreaChart
               data={data}
               margin={{ top: 12, right: 12, bottom: 0, left: 0 }}
@@ -172,7 +191,7 @@ function TransactionVolumeChart({
               <CartesianGrid vertical={false} stroke="#EBE9E8" />
               <XAxis
                 dataKey="day"
-                axisLine={{ stroke: '#EBE9E8' }}
+                axisLine={false}
                 tickLine={false}
                 tick={{
                   fill: '#9E9791',
@@ -228,9 +247,8 @@ function TransactionVolumeChart({
                 }}
               />
             </AreaChart>
-          </ResponsiveContainer>
-        </div>
-      )}
+        </ResponsiveContainer>
+      </div>
     </section>
   );
 }

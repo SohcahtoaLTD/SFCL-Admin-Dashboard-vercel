@@ -1,35 +1,35 @@
 'use client';
 
 import { useState } from 'react';
-import { ListFilter } from 'lucide-react';
 import {
   FilterDateRangeFields,
   FilterOptionGroup,
   FilterPanel,
   FilterTextField,
+  FilterTriggerButton,
 } from '@/components/ui/filter-panel';
+import { useFilterDraft } from '@/hooks/useFilterDraft';
+import { DATE_RANGE_PRESET_OPTIONS, validateCustomDateRange } from '@/lib/filters';
 import {
   activeFilterCount,
   DEFAULT_TRANSACTION_FILTERS,
-  type DateRangePreset,
   type TransactionFilters,
 } from '../types/filters';
 import { CHANNEL_LABEL, TYPE_LABEL } from '../utils';
-import type { TransactionChannel, TransactionType } from '../types/transaction';
-
-const DATE_PRESETS: readonly (readonly [DateRangePreset, string])[] = [
-  ['all', 'All time'],
-  ['today', 'Today'],
-  ['seven_days', 'Last 7 days'],
-  ['thirty_days', 'Last 30 days'],
-  ['custom', 'Custom'],
-];
+import type { TransactionChannel, TransactionStatus, TransactionType } from '../types/transaction';
 
 const TYPE_OPTIONS: readonly (readonly ['all' | TransactionType, string])[] = [
   ['all', 'All'],
   ...(['transfer', 'airtime', 'data', 'electricity', 'cable_tv', 'investment', 'loan'] as const).map(
     (type) => [type, TYPE_LABEL[type]] as const,
   ),
+];
+
+const STATUS_OPTIONS: readonly (readonly ['all' | TransactionStatus, string])[] = [
+  ['all', 'All'],
+  ['successful', 'Success'],
+  ['pending', 'Pending'],
+  ['failed', 'Failure'],
 ];
 
 const CHANNEL_OPTIONS: readonly (readonly ['all' | TransactionChannel, string])[] = [
@@ -44,98 +44,91 @@ interface TransactionFilterPanelProps {
 
 function TransactionFilterPanel({ filters, onApply }: TransactionFilterPanelProps) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<TransactionFilters>(filters);
+  const { draft, error, update, reset, apply } = useFilterDraft({
+    applied: filters,
+    open,
+    defaults: DEFAULT_TRANSACTION_FILTERS,
+    onApply,
+    onOpenChange: setOpen,
+    validate: validateCustomDateRange,
+  });
   const count = activeFilterCount(filters);
-
-  function handleOpenChange(next: boolean) {
-    if (next) setDraft(filters);
-    setOpen(next);
-  }
-
-  function handleApply() {
-    onApply(draft);
-    setOpen(false);
-  }
-
-  function handleReset() {
-    setDraft(DEFAULT_TRANSACTION_FILTERS);
-    onApply(DEFAULT_TRANSACTION_FILTERS);
-    setOpen(false);
-  }
 
   return (
     <FilterPanel
-      title="Filter transaction"
+      title="Filter transactions"
       open={open}
-      onOpenChange={handleOpenChange}
-      onReset={handleReset}
-      onApply={handleApply}
-      trigger={
-        <button
-          type="button"
-          className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-full border bg-white px-3.5 font-body text-sm font-bold text-ink-strong transition-colors focus-visible:outline-3 focus-visible:outline-primary-500 ${open ? 'border-primary-500' : 'border-neutral-50 hover:bg-cream-dark'}`}
-        >
-          <ListFilter size={16} aria-hidden="true" />
-          Filter
-          {count > 0 && (
-            <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary-500 font-body text-[11px] font-bold text-white">
-              {count}
-            </span>
-          )}
-        </button>
-      }
+      onOpenChange={setOpen}
+      onReset={reset}
+      onApply={apply}
+      trigger={<FilterTriggerButton open={open} activeCount={count} />}
     >
-      <FilterOptionGroup
-        legend="Date range"
-        value={draft.dateRange}
-        options={DATE_PRESETS}
-        onChange={(dateRange) => setDraft({ ...draft, dateRange })}
-      />
-
-      {draft.dateRange === 'custom' && (
-        <FilterDateRangeFields
-          from={draft.dateFrom}
-          to={draft.dateTo}
-          onChange={({ from, to }) =>
-            setDraft({
-              ...draft,
-              ...(from !== undefined ? { dateFrom: from } : {}),
-              ...(to !== undefined ? { dateTo: to } : {}),
-            })
+      <div className="space-y-4">
+        <FilterOptionGroup
+          legend="Date range"
+          value={draft.dateRange}
+          options={DATE_RANGE_PRESET_OPTIONS}
+          onChange={(dateRange) =>
+            update({ dateRange, ...(dateRange === 'custom' ? {} : { dateFrom: '', dateTo: '' }) })
           }
         />
-      )}
+
+        {draft.dateRange === 'custom' && (
+          <FilterDateRangeFields
+            from={draft.dateFrom}
+            to={draft.dateTo}
+            error={error}
+            onChange={({ from, to }) =>
+              update({
+                ...(from !== undefined ? { dateFrom: from } : {}),
+                ...(to !== undefined ? { dateTo: to } : {}),
+              })
+            }
+          />
+        )}
+      </div>
 
       <FilterOptionGroup
         legend="Transaction type"
         value={draft.type}
         options={TYPE_OPTIONS}
-        onChange={(type) => setDraft({ ...draft, type })}
+        onChange={(type) => update({ type })}
+      />
+
+      <FilterOptionGroup
+        legend="Status"
+        value={draft.status}
+        options={STATUS_OPTIONS}
+        onChange={(status) => update({ status })}
       />
 
       <FilterOptionGroup
         legend="Channel"
         value={draft.channel}
         options={CHANNEL_OPTIONS}
-        onChange={(channel) => setDraft({ ...draft, channel })}
+        onChange={(channel) => update({ channel })}
       />
 
       <div className="grid grid-cols-2 gap-3">
         <FilterTextField
           label="Min amount (₦)"
           type="number"
+          inputMode="decimal"
           min={0}
-          placeholder="0"
+          prefix="₦"
+          placeholder="0.00"
           value={draft.amountMin}
-          onChange={(amountMin) => setDraft({ ...draft, amountMin })}
+          onChange={(amountMin) => update({ amountMin })}
         />
         <FilterTextField
           label="Max amount (₦)"
           type="number"
+          inputMode="decimal"
           min={0}
-          placeholder="No limit"
+          prefix="₦"
+          placeholder="0.00"
           value={draft.amountMax}
-          onChange={(amountMax) => setDraft({ ...draft, amountMax })}
+          onChange={(amountMax) => update({ amountMax })}
         />
       </div>
 
@@ -147,7 +140,7 @@ function TransactionFilterPanel({ filters, onApply }: TransactionFilterPanelProp
           max={100}
           placeholder="0"
           value={draft.riskMin}
-          onChange={(riskMin) => setDraft({ ...draft, riskMin })}
+          onChange={(riskMin) => update({ riskMin })}
         />
         <FilterTextField
           label="Max risk score"
@@ -156,7 +149,7 @@ function TransactionFilterPanel({ filters, onApply }: TransactionFilterPanelProp
           max={100}
           placeholder="100"
           value={draft.riskMax}
-          onChange={(riskMax) => setDraft({ ...draft, riskMax })}
+          onChange={(riskMax) => update({ riskMax })}
         />
       </div>
     </FilterPanel>

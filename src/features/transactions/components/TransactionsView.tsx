@@ -4,6 +4,7 @@ import { Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { DirectionBadge } from '@/components/ui/direction-badge';
 import { EmptyState, emptyStateActionVariants } from '@/components/ui/empty-state';
+import { CollectionLimitNotice } from '@/components/ui/collection-limit-notice';
 import { ErrorState } from '@/components/ui/error-state';
 import { Pagination } from '@/components/ui/pagination';
 import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
@@ -124,10 +125,13 @@ function TransactionsView({
     categoryCounts,
     page,
     setPage,
+    perPage,
     pageCount,
     visibleRows,
+    totalCount,
     isLoading,
     error,
+    isTruncated,
     retry,
     selected,
     setSelected,
@@ -213,7 +217,13 @@ function TransactionsView({
                     className="min-w-0 flex-1 bg-transparent font-body text-sm outline-none placeholder:text-neutral-300"
                   />
                 </label>
-                <TransactionFilterPanel filters={filters} onApply={setFilters} />
+                <TransactionFilterPanel
+                  filters={{ ...filters, status }}
+                  onApply={(next) => {
+                    setStatus(next.status);
+                    setFilters(next);
+                  }}
+                />
               </div>
             </div>
           </>
@@ -271,7 +281,7 @@ function TransactionsView({
                   <col className="w-[14%]" />
                   <col className="w-[12%]" />
                 </colgroup>
-                <thead>
+                <thead className="sticky top-0 z-10 bg-cream">
                   <tr className="border-b border-neutral-25 text-left">
                     <th className="px-5 py-3 font-body text-[13px] leading-[150%] font-bold uppercase tracking-wide text-[#9E9791]">
                       Customer
@@ -305,13 +315,14 @@ function TransactionsView({
               </table>
             </div>
             <div className="-mx-5 border-t border-neutral-50 px-10 pt-6 pb-1">
+              {isTruncated ? <CollectionLimitNotice noun="transactions" className="mb-4" /> : null}
               <Pagination
                 page={page}
                 pageCount={pageCount}
                 onPageChange={setPage}
                 summary={
-                  visibleRows.length > 0
-                    ? `Showing ${(page - 1) * 10 + 1}–${(page - 1) * 10 + visibleRows.length} of ${categoryCounts.all ?? initialData.meta.total}`
+                  visibleRows.length > 0 && totalCount > 0
+                    ? `Showing ${(page - 1) * perPage + 1}–${Math.min((page - 1) * perPage + visibleRows.length, totalCount)} of ${totalCount}`
                     : undefined
                 }
               />

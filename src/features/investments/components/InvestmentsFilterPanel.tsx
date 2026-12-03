@@ -1,16 +1,37 @@
 'use client';
 
 import { useState } from 'react';
-import { ListFilter } from 'lucide-react';
-import { FilterPanel } from '@/components/ui/filter-panel';
-import { Input } from '@/components/ui/input';
+import {
+  FilterDateRangeFields,
+  FilterOptionGroup,
+  FilterPanel,
+  FilterTriggerButton,
+} from '@/components/ui/filter-panel';
+import { useFilterDraft } from '@/hooks/useFilterDraft';
+import { DATE_RANGE_PRESET_OPTIONS, validateCustomDateRange } from '@/lib/filters';
 import {
   DEFAULT_INVESTMENT_FILTERS,
   type InvestmentFilters,
+  type InvestmentTenorFilter,
 } from '../types/investment';
-import { parseOptionalFilterNumber } from '../utils';
 
 export { DEFAULT_INVESTMENT_FILTERS, type InvestmentFilters };
+
+const PRODUCT_OPTIONS: readonly (readonly [string, string])[] = [
+  ['all', 'All'],
+  ['Save Wise', 'Save Wise'],
+  ['Save My Rent', 'Save My Rent'],
+  ['Fixed Fund Placement', 'Fixed Fund Placement'],
+  ['Kiddies Piggy Save', 'Kiddies Piggy Save'],
+];
+
+const TENOR_OPTIONS: readonly (readonly [InvestmentTenorFilter, string])[] = [
+  ['all', 'All'],
+  ['90', '90 days'],
+  ['180', '180 days'],
+  ['270', '270 days'],
+  ['365', '365 days'],
+];
 
 interface InvestmentsFilterPanelProps {
   filters: InvestmentFilters;
@@ -19,85 +40,67 @@ interface InvestmentsFilterPanelProps {
 
 function InvestmentsFilterPanel({ filters, onApply }: InvestmentsFilterPanelProps) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<InvestmentFilters>(filters);
-
-  function handleOpenChange(next: boolean) {
-    if (next) setDraft(filters);
-    setOpen(next);
-  }
-
-  function handleApply() {
-    onApply(draft);
-    setOpen(false);
-  }
-
-  function handleReset() {
-    setDraft(DEFAULT_INVESTMENT_FILTERS);
-    onApply(DEFAULT_INVESTMENT_FILTERS);
-    setOpen(false);
-  }
+  const { draft, error, update, reset, apply } = useFilterDraft({
+    applied: filters,
+    open,
+    defaults: DEFAULT_INVESTMENT_FILTERS,
+    onApply,
+    onOpenChange: setOpen,
+    validate: validateCustomDateRange,
+  });
 
   const activeCount =
-    (parseOptionalFilterNumber(filters.subscriptionAmount) !== undefined ? 1 : 0) +
-    (parseOptionalFilterNumber(filters.accruedInterest) !== undefined ? 1 : 0);
+    (filters.dateRange !== 'all' ? 1 : 0) +
+    (filters.product !== 'all' ? 1 : 0) +
+    (filters.tenor !== 'all' ? 1 : 0);
 
   return (
     <FilterPanel
       title="Filter investments"
       open={open}
-      onOpenChange={handleOpenChange}
-      onReset={handleReset}
-      onApply={handleApply}
-      trigger={
-        <button
-          type="button"
-          className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-full border bg-white px-3.5 font-body text-sm font-bold text-ink-strong transition-colors focus-visible:outline-3 focus-visible:outline-primary-500 ${open ? 'border-primary-500' : 'border-neutral-50 hover:bg-cream-dark'}`}
-        >
-          <ListFilter size={16} aria-hidden="true" />
-          Filter
-          {activeCount > 0 && (
-            <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary-500 font-body text-[11px] font-bold text-white">
-              {activeCount}
-            </span>
-          )}
-        </button>
-      }
+      onOpenChange={setOpen}
+      onReset={reset}
+      onApply={apply}
+      trigger={<FilterTriggerButton open={open} activeCount={activeCount} />}
     >
-      <div className="flex flex-col gap-3">
-        <label className="flex flex-col gap-1.5">
-          <span className="font-body text-xs font-semibold text-[#7A7168]">
-            Subscription amount (₦)
-          </span>
-          <Input
-            type="number"
-            min="0"
-            step="any"
-            inputMode="decimal"
-            placeholder="Exact amount, e.g. 500000"
-            value={draft.subscriptionAmount}
-            onChange={(event) =>
-              setDraft({ ...draft, subscriptionAmount: event.target.value })
-            }
-          />
-        </label>
+      <div className="space-y-4">
+        <FilterOptionGroup
+          legend="Date range"
+          value={draft.dateRange}
+          options={DATE_RANGE_PRESET_OPTIONS}
+          onChange={(dateRange) =>
+            update({ dateRange, ...(dateRange === 'custom' ? {} : { dateFrom: '', dateTo: '' }) })
+          }
+        />
 
-        <label className="flex flex-col gap-1.5">
-          <span className="font-body text-xs font-semibold text-[#7A7168]">
-            Accrued interest (₦)
-          </span>
-          <Input
-            type="number"
-            min="0"
-            step="any"
-            inputMode="decimal"
-            placeholder="Exact interest, e.g. 3150.68"
-            value={draft.accruedInterest}
-            onChange={(event) =>
-              setDraft({ ...draft, accruedInterest: event.target.value })
+        {draft.dateRange === 'custom' && (
+          <FilterDateRangeFields
+            from={draft.dateFrom}
+            to={draft.dateTo}
+            error={error}
+            onChange={({ from, to }) =>
+              update({
+                ...(from !== undefined ? { dateFrom: from } : {}),
+                ...(to !== undefined ? { dateTo: to } : {}),
+              })
             }
           />
-        </label>
+        )}
       </div>
+
+      <FilterOptionGroup
+        legend="Product"
+        value={draft.product}
+        options={PRODUCT_OPTIONS}
+        onChange={(product) => update({ product })}
+      />
+
+      <FilterOptionGroup
+        legend="Tenor"
+        value={draft.tenor}
+        options={TENOR_OPTIONS}
+        onChange={(tenor) => update({ tenor })}
+      />
     </FilterPanel>
   );
 }

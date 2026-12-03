@@ -4,6 +4,7 @@ import {
   buildInvestmentQueryString,
   formatInvestmentDate,
   mapInvestmentSubscriptionDto,
+  parseInvestmentsReportResponse,
   parseInvestmentsResponse,
 } from './mappers';
 import { buildInvestmentProductSummaries, formatCompactNaira } from './utils';
@@ -211,5 +212,34 @@ describe('investments mappers', () => {
     expect(formatCompactNaira(1_700_000)).toBe('₦ 1.7M');
     expect(formatCompactNaira(250_000)).toBe('₦ 250.0K');
     expect(formatCompactNaira(1_500_000_000)).toBe('₦ 1.5B');
+  });
+
+  it('parses GET /api/user/admin/reports/investments response envelope', () => {
+    const products = parseInvestmentsReportResponse({
+      success: true,
+      data: {
+        totals: { runningSubscriptions: 86, principal: 160000000, portfolioValue: 172600000 },
+        products: [
+          {
+            productId: 'prod-1',
+            productName: 'Fixed Income Note',
+            subscriptions: 120,
+            running: 86,
+            runningPrincipal: 160000000,
+            runningBalance: 172600000,
+            customers: 74,
+          },
+        ],
+      },
+    });
+
+    expect(products).toEqual([
+      {
+        product: 'Fixed Income Note',
+        productRef: 'prod-1',
+        totalAmount: 172600000,
+        count: 86,
+      },
+    ]);
   });
 });

@@ -2,7 +2,6 @@
 
 import { DotLottieReact } from '@lottiefiles/dotlottie-react';
 import { Clock } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import { DirectionBadge } from '@/components/ui/direction-badge';
 import {
   DetailAmount,

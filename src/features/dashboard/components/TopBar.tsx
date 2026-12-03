@@ -3,7 +3,7 @@
 import { useState, type RefObject } from 'react';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import { ArrowRight2, Notification } from 'iconsax-reactjs';
+import { Notification } from 'iconsax-reactjs';
 import { MenuIcon } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
@@ -24,6 +24,7 @@ const ROUTE_HEADERS: Record<string, { title: string; subtitle: string }> = {
   '/customers': { title: 'Customers', subtitle: 'Customers and admin users on the platform.' },
   '/investments': { title: 'Investments', subtitle: 'All investment subscriptions by product.' },
   '/loans': { title: 'Loans', subtitle: 'Customer loan requests by loan type.' },
+  '/support': { title: 'Support', subtitle: 'Customer support requests and resolutions.' },
   '/settings': { title: 'Settings', subtitle: 'Manage your admin preferences.' },
 };
 
@@ -39,6 +40,7 @@ function TopBar({
 }: TopBarProps) {
   const pathname = usePathname();
   const header = ROUTE_HEADERS[pathname];
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   return (
@@ -72,21 +74,35 @@ function TopBar({
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-        <button
-          type="button"
-          aria-label={`Notifications${notificationCount > 0 ? ` (${notificationCount} unread)` : ''}`}
-          className="relative grid size-11 shrink-0 place-items-center rounded-full border border-neutral-25 bg-cream text-ink-strong shadow-sm transition-colors hover:bg-neutral-25 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
-        >
-          <Notification size={20} variant="Linear" aria-hidden="true" />
-          {notificationCount > 0 && (
-            <span
-              aria-hidden="true"
-              className="absolute -top-0.5 -right-0.5 flex size-4.5 items-center justify-center rounded-full bg-primary-500 font-body text-[10px] font-bold text-base-white"
+        <Popover open={notificationsOpen} onOpenChange={setNotificationsOpen}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              aria-label={`Notifications${notificationCount > 0 ? ` (${notificationCount} unread)` : ''}`}
+              className="relative grid size-11 shrink-0 place-items-center rounded-full border border-neutral-25 bg-cream text-ink-strong shadow-sm transition-colors hover:bg-neutral-25 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
             >
-              {notificationCount}
-            </span>
-          )}
-        </button>
+              <Notification size={20} variant="Linear" aria-hidden="true" />
+              {notificationCount > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-0.5 -right-0.5 flex size-4.5 items-center justify-center rounded-full bg-primary-500 font-body text-[10px] font-bold text-base-white"
+                >
+                  {notificationCount}
+                </span>
+              )}
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            align="end"
+            sideOffset={8}
+            className="w-[min(320px,calc(100vw-2rem))] rounded-xl border border-neutral-25 bg-cream p-4 shadow-lg ring-0"
+          >
+            <p className="font-body text-[14px] font-bold text-ink-strong">Notifications</p>
+            <p className="mt-1 font-body text-[13px] text-neutral-400">
+              No notifications yet. You&apos;re all caught up.
+            </p>
+          </PopoverContent>
+        </Popover>
         <Popover open={profileMenuOpen} onOpenChange={setProfileMenuOpen}>
           <PopoverTrigger asChild>
             <button
@@ -120,30 +136,25 @@ function TopBar({
           <PopoverContent
             align="end"
             sideOffset={8}
-            className="w-[min(326px,calc(100vw-2rem))] rounded-xl border border-neutral-25 bg-cream p-2 shadow-lg ring-0"
+            className="w-[min(280px,calc(100vw-2rem))] rounded-xl border border-neutral-25 bg-cream p-3 shadow-lg ring-0"
           >
-            <button
-              type="button"
-              onClick={() => setProfileMenuOpen(false)}
-              className="flex w-full items-center gap-3 rounded-lg p-2 text-left transition-colors hover:bg-primary-25 hover:text-primary-500 focus-visible:outline-2 focus-visible:outline-primary-500"
-            >
+            <div className="flex items-center gap-3 p-1">
               <Image
                 src="/user-header-dashboard.svg"
                 alt=""
-                width={44}
-                height={44}
-                className="size-11 shrink-0"
+                width={40}
+                height={40}
+                className="size-10 shrink-0"
               />
-              <span className="min-w-0 flex-1">
-                <span className="block font-body text-[15px] leading-[165%] font-bold text-neutral-900">
-                  Personal details
-                </span>
-                <span className="block truncate font-body text-[13px] leading-[150%] font-normal text-neutral-400">
-                  Update your personal information
-                </span>
-              </span>
-              <ArrowRight2 size={18} className="shrink-0 text-neutral-400" aria-hidden="true" />
-            </button>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-body text-[14px] font-bold text-neutral-900">
+                  {userName || 'Admin'}
+                </p>
+                <p className="truncate font-body text-[12px] font-medium text-neutral-400">
+                  {userRole}
+                </p>
+              </div>
+            </div>
           </PopoverContent>
         </Popover>
       </div>

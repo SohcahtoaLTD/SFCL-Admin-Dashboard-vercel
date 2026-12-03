@@ -1,5 +1,6 @@
 import { ViewTransition, type ReactNode } from 'react';
 import { redirect } from 'next/navigation';
+import { connection } from 'next/server';
 import { AppShell } from '@/features/dashboard';
 import { hasServerSession } from '@/lib/server-session';
 import { getCurrentUserProfile } from '@/lib/server/auth-session';
@@ -7,6 +8,7 @@ import { getCurrentUserProfile } from '@/lib/server/auth-session';
 export const instant = false;
 
 export default async function ProtectedLayout({ children }: { children: ReactNode }) {
+  await connection();
   if (!(await hasServerSession())) redirect('/login');
 
   const profile = await getCurrentUserProfile();
@@ -21,7 +23,7 @@ export default async function ProtectedLayout({ children }: { children: ReactNod
         subtitle="Here's what's happening across SFCL today."
         userName={profile.fullName}
         userRole={profile.role || 'Admin'}
-        notificationCount={2}
+        notificationCount={0}
       >
         {children}
       </AppShell>

@@ -23,12 +23,18 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { useLoanDetails } from '../hooks/useLoanDetails';
 import { useLoanDocuments } from '../hooks/useLoanDocuments';
+import { formatLoanDate } from '../mappers';
 import type {
   ApiLoanStatus,
   IssuedLoanDocument,
   IssuedLoanDocumentType,
   Loan,
+  LoanApplicationDetails,
+  LoanBusinessDetails,
+  LoanEmploymentDetails,
+  LoanOtherIncomeDetails,
   LoanStatementRequest,
 } from '../types/loan';
 import { getAllowedLoanTransitions, isAdminOnlyLoanTransition, toApiLoanStatus } from '../state-machine';
@@ -72,22 +78,30 @@ function isAllowedDocumentFile(file: File): boolean {
 
 interface DocumentRowProps {
   title: string;
-  documentType: IssuedLoanDocumentType;
   issuedDocument?: IssuedLoanDocument;
   isUploading: boolean;
   isDownloading: boolean;
   onUpload: (file: File) => void;
   onDownload?: () => void;
+  stagedFile?: File | null;
+  note?: string;
+  onNoteChange?: (note: string) => void;
+  onConfirmStage?: () => void;
+  onCancelStage?: () => void;
 }
 
 function DocumentRow({
   title,
-  documentType,
   issuedDocument,
   isUploading,
   isDownloading,
   onUpload,
   onDownload,
+  stagedFile,
+  note,
+  onNoteChange,
+  onConfirmStage,
+  onCancelStage,
 }: DocumentRowProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -135,7 +149,7 @@ function DocumentRow({
             {subtitle}
           </p>
         </div>
-        {!issuedDocument && uploadButton}
+        {!issuedDocument && !stagedFile && uploadButton}
       </div>
       <input
         ref={inputRef}
@@ -149,7 +163,7 @@ function DocumentRow({
           event.target.value = '';
         }}
       />
-      {issuedDocument && (
+      {issuedDocument && !stagedFile && (
         <div className="flex flex-wrap items-center justify-end gap-2 pl-14">
           {onDownload && (
             <Button
@@ -166,7 +180,284 @@ function DocumentRow({
           {uploadButton}
         </div>
       )}
+      {stagedFile && onConfirmStage && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            onConfirmStage();
+          }}
+          className="flex flex-col gap-3 border-t border-neutral-25 pt-3"
+        >
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-neutral-50 bg-white px-3 py-2">
+            <div className="min-w-0">
+              <p className="font-body text-[11px] font-semibold text-neutral-400">Selected file</p>
+              <p title={stagedFile.name} className="truncate font-body text-sm font-semibold text-ink-strong">
+                {stagedFile.name}
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="white"
+              disabled={isUploading}
+              onClick={() => inputRef.current?.click()}
+              className="h-8 shrink-0 rounded-full border border-neutral-50 px-3 font-body text-xs font-bold"
+            >
+              Change file
+            </Button>
+          </div>
+
+          {onNoteChange && (
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="loan-statement-note" className="font-body text-xs font-semibold text-neutral-600">
+                Statement note (optional)
+              </label>
+              <input
+                id="loan-statement-note"
+                type="text"
+                maxLength={160}
+                disabled={isUploading}
+                value={note ?? ''}
+                onChange={(event) => onNoteChange(event.target.value)}
+                placeholder="e.g. Jan - Jun statement"
+                className="h-10 w-full rounded-lg border border-neutral-50 bg-white px-4 font-body text-sm text-ink-strong outline-none placeholder:text-neutral-300 focus-visible:outline-3 focus-visible:outline-primary-200 disabled:opacity-60"
+              />
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {onCancelStage && (
+              <Button
+                type="button"
+                variant="white"
+                disabled={isUploading}
+                onClick={onCancelStage}
+                className="h-10 rounded-full border border-neutral-50 px-4 font-body text-sm font-bold"
+              >
+                Cancel
+              </Button>
+            )}
+            <Button
+              type="submit"
+              variant="coffee"
+              disabled={isUploading}
+              className="h-10 rounded-full px-5 font-body text-sm font-bold"
+            >
+              {isUploading ? 'Issuing...' : 'Issue statement'}
+            </Button>
+          </div>
+        </form>
+      )}
     </div>
+  );
+}
+
+const REVENUE_RANGE_LABEL: Record<string, string> = {
+  'BELOW 500K': 'Below ₦500k',
+  'BETWEEN 500K TO 2M': '₦500k – ₦2M',
+  'BETWEEN 2M TO 10M': '₦2M – ₦10M',
+  'ABOVE 10M': 'Above ₦10M',
+};
+
+function formatDetailEnum(value: string | null | undefined): string {
+  if (!value) return '—';
+  const normalized = value.trim().toUpperCase();
+  if (!normalized) return '—';
+  if (normalized in REVENUE_RANGE_LABEL) return REVENUE_RANGE_LABEL[normalized];
+  if (normalized === 'YES') return 'Yes';
+  if (normalized === 'NO') return 'No';
+  if (normalized === 'INDIVIDUAL') return 'Individual';
+  if (normalized === 'CORPORATE') return 'Company';
+  const yearsRange = normalized.match(/^(\d+)_(\d+)_YEARS$/);
+  if (yearsRange) return `${yearsRange[1]}–${yearsRange[2]} years`;
+  return normalized
+    .toLowerCase()
+    .split('_')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function BusinessDetailsSection({ business }: { business: LoanBusinessDetails | null }) {
+  return (
+    <section aria-labelledby="loan-business-details-title" className="flex flex-col gap-2">
+      <h3
+        id="loan-business-details-title"
+        className="font-body text-base leading-[140%] font-semibold text-ink-strong"
+      >
+        Business details
+      </h3>
+      {business ? (
+        <DetailCard>
+          {business.businessName && <DetailRow label="Business name" value={business.businessName} />}
+          {business.rcNumber && <DetailRow label="RC number" value={business.rcNumber} />}
+          {business.tinNumber && <DetailRow label="TIN" value={business.tinNumber} />}
+          {business.businessType && (
+            <DetailRow label="Business type" value={formatDetailEnum(business.businessType)} />
+          )}
+          {business.industrySector && (
+            <DetailRow label="Industry sector" value={formatDetailEnum(business.industrySector)} />
+          )}
+          {business.dateOfIncorporation && (
+            <DetailRow
+              label="Date of incorporation"
+              value={formatLoanDate(business.dateOfIncorporation)}
+            />
+          )}
+          {business.yearsInOperation && (
+            <DetailRow
+              label="Years in operation"
+              value={formatDetailEnum(business.yearsInOperation)}
+            />
+          )}
+          {business.businessAddress && (
+            <DetailRow label="Business address" value={business.businessAddress} />
+          )}
+          {business.monthlyRevenue && (
+            <DetailRow label="Monthly revenue" value={formatDetailEnum(business.monthlyRevenue)} />
+          )}
+          {business.averageMonthlyTurnover !== null && (
+            <DetailRow
+              label="Avg. monthly turnover"
+              value={formatNaira(business.averageMonthlyTurnover)}
+            />
+          )}
+          {business.existingObligations && (
+            <DetailRow
+              label="Existing obligations"
+              value={formatDetailEnum(business.existingObligations)}
+            />
+          )}
+          {business.disbursementMethod && (
+            <DetailRow
+              label="Disbursement method"
+              value={formatDetailEnum(business.disbursementMethod)}
+            />
+          )}
+        </DetailCard>
+      ) : (
+        <p className="rounded-subcard border border-neutral-25 bg-cream px-4 py-3 font-body text-xs text-neutral-400">
+          No business details submitted yet.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function EmploymentDetailsSection({ employment }: { employment: LoanEmploymentDetails | null }) {
+  return (
+    <section aria-labelledby="loan-employment-details-title" className="flex flex-col gap-2">
+      <h3
+        id="loan-employment-details-title"
+        className="font-body text-base leading-[140%] font-semibold text-ink-strong"
+      >
+        Employment details
+      </h3>
+      {employment ? (
+        <DetailCard>
+          {employment.employerName && <DetailRow label="Employer" value={employment.employerName} />}
+          {employment.jobTitle && <DetailRow label="Job title" value={employment.jobTitle} />}
+          {employment.employmentType && (
+            <DetailRow label="Employment type" value={formatDetailEnum(employment.employmentType)} />
+          )}
+          {employment.employeeNumber && (
+            <DetailRow label="Employee number" value={employment.employeeNumber} />
+          )}
+          {employment.workEmail && <DetailRow label="Work email" value={employment.workEmail} />}
+          {employment.dateOfEmployment && (
+            <DetailRow
+              label="Date of employment"
+              value={formatLoanDate(employment.dateOfEmployment)}
+            />
+          )}
+          {employment.yearsWithEmployer && (
+            <DetailRow
+              label="Years with employer"
+              value={formatDetailEnum(employment.yearsWithEmployer)}
+            />
+          )}
+          {employment.monthlyNetSalary !== null && (
+            <DetailRow label="Monthly net salary" value={formatNaira(employment.monthlyNetSalary)} />
+          )}
+          {employment.employerAddress && (
+            <DetailRow label="Employer address" value={employment.employerAddress} />
+          )}
+        </DetailCard>
+      ) : (
+        <p className="rounded-subcard border border-neutral-25 bg-cream px-4 py-3 font-body text-xs text-neutral-400">
+          No employment details submitted yet.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function OtherIncomeSection({ otherIncome }: { otherIncome: LoanOtherIncomeDetails | null }) {
+  return (
+    <section aria-labelledby="loan-other-income-title" className="flex flex-col gap-2">
+      <h3
+        id="loan-other-income-title"
+        className="font-body text-base leading-[140%] font-semibold text-ink-strong"
+      >
+        Other income
+      </h3>
+      {otherIncome ? (
+        <DetailCard>
+          {otherIncome.monthlyRevenue && (
+            <DetailRow label="Monthly revenue" value={formatDetailEnum(otherIncome.monthlyRevenue)} />
+          )}
+          {otherIncome.averageMonthlyTurnover !== null && (
+            <DetailRow
+              label="Avg. monthly turnover"
+              value={formatNaira(otherIncome.averageMonthlyTurnover)}
+            />
+          )}
+          {otherIncome.existingObligations && (
+            <DetailRow
+              label="Existing obligations"
+              value={formatDetailEnum(otherIncome.existingObligations)}
+            />
+          )}
+        </DetailCard>
+      ) : (
+        <p className="rounded-subcard border border-neutral-25 bg-cream px-4 py-3 font-body text-xs text-neutral-400">
+          No other income details provided.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function LoanApplicationDetailsSections({
+  details,
+  isLoading,
+}: {
+  details: LoanApplicationDetails | null;
+  isLoading: boolean;
+}) {
+  if (isLoading) {
+    return (
+      <div
+        className="h-[110px] animate-pulse rounded-subcard border border-neutral-25 bg-cream"
+        aria-label="Loading application details"
+      />
+    );
+  }
+  if (!details) return null;
+
+  const showBusiness = details.kind === 'BUSINESS';
+  const showEmployment = details.kind === 'EMPLOYMENT';
+  const showOtherIncome =
+    details.kind === 'OTHER_INCOME' ||
+    (details.kind === 'EMPLOYMENT' && details.otherIncome !== null);
+
+  if (!showBusiness && !showEmployment && !showOtherIncome) return null;
+
+  return (
+    <>
+      {showBusiness && <BusinessDetailsSection business={details.business} />}
+      {showEmployment && <EmploymentDetailsSection employment={details.employment} />}
+      {showOtherIncome && <OtherIncomeSection otherIncome={details.otherIncome} />}
+    </>
   );
 }
 
@@ -196,11 +487,22 @@ function LoanDetailSheet({
     targetStatus: '',
     reason: '',
   });
-  const [statementNoteState, setStatementNoteState] = useState<{ loanId: string; note: string }>({
+  const [stagedStatementState, setStagedStatementState] = useState<{
+    loanId: string;
+    file: File | null;
+    note: string;
+  }>({
     loanId: '',
+    file: null,
     note: '',
   });
   const [downloadingType, setDownloadingType] = useState<IssuedLoanDocumentType | null>(null);
+
+  const { details: loanDetails, isLoading: isDetailsLoading } = useLoanDetails({
+    loanId: selected ? (loan?.id ?? null) : null,
+    initialDetails: loan?.details,
+    isLiveApi,
+  });
 
   const {
     latestByType,
@@ -219,12 +521,16 @@ function LoanDetailSheet({
 
   if (!loan) return null;
 
-  const statementNote = statementNoteState.loanId === loan.id ? statementNoteState.note : '';
+  const stagedStatementFile = stagedStatementState.loanId === loan.id ? stagedStatementState.file : null;
+  const statementNote = stagedStatementState.loanId === loan.id ? stagedStatementState.note : '';
 
   async function handleDocumentUpload(documentType: IssuedLoanDocumentType, title: string, file: File) {
     if (!loan) return;
     const loanId = loan.id;
     if (!isLiveApi) {
+      if (documentType === 'STATEMENT') {
+        setStagedStatementState({ loanId, file: null, note: '' });
+      }
       toast.success(`${title} uploaded`);
       return;
     }
@@ -233,7 +539,7 @@ function LoanDetailSheet({
       const noteToAttach = documentType === 'STATEMENT' ? statementNote.trim() || undefined : undefined;
       await issueDocument(documentType, file, noteToAttach);
       if (documentType === 'STATEMENT') {
-        setStatementNoteState({ loanId, note: '' });
+        setStagedStatementState({ loanId, file: null, note: '' });
       }
       toast.success(
         documentType === 'STATEMENT' && openStatementRequest
@@ -402,6 +708,12 @@ function LoanDetailSheet({
           <DetailRow label="Email" value={loan.customerEmail} />
           <DetailRow label="Loan type" value={terms.loanType} />
           <DetailRow label="Product" value={terms.productName} />
+          {loanDetails?.applicantType && (
+            <DetailRow
+              label="Applicant type"
+              value={formatDetailEnum(loanDetails.applicantType)}
+            />
+          )}
           <DetailRow label="Purpose" value={terms.purpose} />
           <DetailRow label="Tenor" value={`${terms.tenorMonths} months`} />
           <DetailRow label="Interest rate" value={terms.interestRate} />
@@ -409,6 +721,8 @@ function LoanDetailSheet({
           <DetailRow label="Total repayable" value={formatNaira(terms.totalRepayable)} />
           <DetailRow label="Requested on" value={loan.requested} />
         </DetailCard>
+
+        <LoanApplicationDetailsSections details={loanDetails} isLoading={isDetailsLoading} />
 
         {/* Keyed on the loan so a previous loan's uploads never carry over. */}
         <section key={loan.id} aria-labelledby="loan-documents-title" className="mt-2 flex flex-col gap-3">
@@ -459,39 +773,51 @@ function LoanDetailSheet({
             <>
               {DOCUMENT_SLOTS.map((slot) => {
                 const issuedDocument = latestByType[slot.type];
+                const isStatement = slot.type === 'STATEMENT';
                 return (
                   <DocumentRow
                     key={slot.type}
                     title={slot.title}
-                    documentType={slot.type}
                     issuedDocument={issuedDocument}
                     isUploading={uploadingType === slot.type}
                     isDownloading={downloadingType === slot.type}
-                    onUpload={(file) => handleDocumentUpload(slot.type, slot.title, file)}
+                    onUpload={(file) => {
+                      if (isStatement) {
+                        setStagedStatementState({
+                          loanId: loan.id,
+                          file,
+                          note: statementNote,
+                        });
+                        return;
+                      }
+                      void handleDocumentUpload(slot.type, slot.title, file);
+                    }}
                     onDownload={issuedDocument ? () => handleDocumentDownload(slot.type) : undefined}
+                    stagedFile={isStatement ? stagedStatementFile : null}
+                    note={isStatement ? statementNote : undefined}
+                    onNoteChange={
+                      isStatement
+                        ? (nextNote) =>
+                            setStagedStatementState((current) => ({
+                              loanId: loan.id,
+                              file: current.loanId === loan.id ? current.file : null,
+                              note: nextNote,
+                            }))
+                        : undefined
+                    }
+                    onConfirmStage={
+                      isStatement && stagedStatementFile
+                        ? () => void handleDocumentUpload(slot.type, slot.title, stagedStatementFile)
+                        : undefined
+                    }
+                    onCancelStage={
+                      isStatement
+                        ? () => setStagedStatementState({ loanId: loan.id, file: null, note: '' })
+                        : undefined
+                    }
                   />
                 );
               })}
-
-              {isLiveApi && (
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="loan-statement-note" className="font-body text-xs font-semibold text-neutral-600">
-                    Statement note (optional)
-                  </label>
-                  <input
-                    id="loan-statement-note"
-                    type="text"
-                    maxLength={160}
-                    disabled={uploadingType === 'STATEMENT'}
-                    value={statementNote}
-                    onChange={(event) =>
-                      setStatementNoteState({ loanId: loan.id, note: event.target.value })
-                    }
-                    placeholder="e.g. Jan - Jun statement"
-                    className="h-10 w-full rounded-lg border border-neutral-50 bg-white px-4 font-body text-sm text-ink-strong outline-none placeholder:text-neutral-300 focus-visible:outline-3 focus-visible:outline-primary-200 disabled:opacity-60"
-                  />
-                </div>
-              )}
             </>
           )}
         </section>

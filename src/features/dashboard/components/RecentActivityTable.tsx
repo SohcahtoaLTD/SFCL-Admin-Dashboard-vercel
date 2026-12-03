@@ -1,10 +1,10 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Download, ListFilter, Search } from 'lucide-react';
+import { Download, Search } from 'lucide-react';
 import { AvatarInitials } from '@/components/ui/avatar-initials';
 import { EmptyState, emptyStateActionVariants } from '@/components/ui/empty-state';
-import { FilterOptionGroup, FilterPanel } from '@/components/ui/filter-panel';
+import { FilterOptionGroup, FilterPanel, FilterTriggerButton } from '@/components/ui/filter-panel';
 import { Pagination } from '@/components/ui/pagination';
 import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
 import { cn } from '@/lib/utils';
@@ -315,19 +315,11 @@ function RecentActivityTable({ investments, loans }: { investments: Investment[]
             onReset={handleFilterReset}
             onApply={handleFilterApply}
             trigger={
-              <button
-                type="button"
+              <FilterTriggerButton
+                open={filterOpen}
+                activeCount={activeFilterCount}
                 disabled={activeTab === 'lease'}
-                className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-[#E0DDD9] bg-white px-4 font-body text-[13px] font-semibold text-ink-strong transition-colors hover:bg-neutral-25/60 focus-visible:outline-3 focus-visible:outline-primary-200 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <ListFilter size={15} className="text-neutral-500" aria-hidden="true" />
-                <span>Filter</span>
-                {activeFilterCount > 0 ? (
-                  <span className="inline-flex size-4 items-center justify-center rounded-full bg-primary-500 font-body text-[10px] font-bold text-white">
-                    {activeFilterCount}
-                  </span>
-                ) : null}
-              </button>
+              />
             }
           >
             <FilterOptionGroup
@@ -402,7 +394,7 @@ function RecentActivityTable({ investments, loans }: { investments: Investment[]
                 <col className="w-[9%]" />
                 <col className="w-[8%]" />
               </colgroup>
-              <thead>
+              <thead className="sticky top-0 z-10 bg-cream">
                 <tr className="border-b border-neutral-25 text-left">
                   <th className={HEAD_CELL}>Customer</th>
                   <th className={HEAD_CELL}>Reference</th>

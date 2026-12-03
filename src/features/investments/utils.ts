@@ -1,3 +1,4 @@
+import { matchesDateRangeFilter } from '@/lib/filters';
 import type {
   Investment,
   InvestmentFilters,
@@ -93,10 +94,14 @@ export function filterInvestments(
   const query = search.trim().toLowerCase();
   const amountFilter = parseOptionalFilterNumber(filters.subscriptionAmount);
   const accruedFilter = parseOptionalFilterNumber(filters.accruedInterest);
+  const activeProduct = product !== 'all' ? product : filters.product;
+  const targetTenorDays = filters.tenor === 'all' ? undefined : Number(filters.tenor);
 
   return investments.filter((investment) => {
     const matchesStatus = statusBucket === 'all' || getInvestmentStatusBucket(investment) === statusBucket;
-    const matchesProduct = product === 'all' || investment.product === product;
+    const matchesProduct = activeProduct === 'all' || investment.product === activeProduct;
+    const matchesTenor = targetTenorDays === undefined || investment.tenorDays === targetTenorDays;
+    const matchesDateRange = matchesDateRangeFilter(investment.startDate, filters);
     const matchesAmount = amountFilter === undefined || investment.amount === amountFilter;
     const matchesAccrued = accruedFilter === undefined || investment.accruedInterest === accruedFilter;
     const matchesSearch =
@@ -106,7 +111,15 @@ export function filterInvestments(
       investment.reference.toLowerCase().includes(query) ||
       investment.product.toLowerCase().includes(query);
 
-    return matchesStatus && matchesProduct && matchesAmount && matchesAccrued && matchesSearch;
+    return (
+      matchesStatus &&
+      matchesProduct &&
+      matchesTenor &&
+      matchesDateRange &&
+      matchesAmount &&
+      matchesAccrued &&
+      matchesSearch
+    );
   });
 }
 

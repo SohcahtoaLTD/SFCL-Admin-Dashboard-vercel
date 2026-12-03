@@ -132,6 +132,8 @@ describe('LoansView', () => {
     vi.mocked(statementRequestsHook.useStatementRequests).mockReturnValueOnce({
       status: 'REQUESTED',
       setStatus: vi.fn(),
+      search: '',
+      setSearch: vi.fn(),
       page: 1,
       setPage: vi.fn(),
       perPage: 15,
@@ -141,6 +143,7 @@ describe('LoansView', () => {
       rows: [],
       isLoading: false,
       error: null,
+      isTruncated: false,
       retry: vi.fn(),
       refresh: vi.fn(),
     });
@@ -173,6 +176,8 @@ describe('LoansView', () => {
     vi.mocked(statementRequestsHook.useStatementRequests).mockReturnValue({
       status: 'REQUESTED',
       setStatus: vi.fn(),
+      search: '',
+      setSearch: vi.fn(),
       page: 1,
       setPage: vi.fn(),
       perPage: 15,
@@ -182,6 +187,7 @@ describe('LoansView', () => {
       rows: [],
       isLoading: false,
       error: null,
+      isTruncated: false,
       retry: vi.fn(),
       refresh: vi.fn(),
     });

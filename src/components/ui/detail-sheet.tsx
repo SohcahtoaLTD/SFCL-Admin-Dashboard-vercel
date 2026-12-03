@@ -41,7 +41,7 @@ function DetailSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         showCloseButton={false}
-        className="w-full max-w-[430px] gap-0 border-l-0 bg-cream-dark p-0 text-ink-strong shadow-none"
+        className="w-full max-w-[430px] gap-0 overflow-hidden border-l-0 bg-cream-dark p-0 text-ink-strong shadow-none"
       >
         {children}
       </SheetContent>
@@ -114,7 +114,7 @@ function DetailSheetBody({ children, className }: { children: ReactNode; classNa
   return (
     <div
       className={cn(
-        'flex flex-1 flex-col gap-5 px-5 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]',
+        'flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]',
         className,
       )}
     >

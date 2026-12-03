@@ -69,7 +69,7 @@ function ResetPasswordView() {
               name="email"
               label="Email address"
               type="email"
-              placeholder="eg. name@sohcahtoa.com"
+              placeholder="e.g. name@sohcahtoa.com"
               autoComplete="email"
               description="We'll send a one-time code to this email address"
               descriptionClassName="w-full self-stretch font-body text-[11px] leading-[15.4px] font-normal text-[#7A7168]"

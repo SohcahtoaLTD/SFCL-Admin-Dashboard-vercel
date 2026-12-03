@@ -1,16 +1,27 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { ArrowLeft, ListFilter, MoreHorizontal, Search } from 'lucide-react';
+import { ArrowLeft, MoreHorizontal, Search } from 'lucide-react';
+import { collectionLimitMessage } from '@/lib/collect-pages';
 import { cn } from '@/lib/utils';
 import { AvatarInitials } from '@/components/ui/avatar-initials';
+import { Button } from '@/components/ui/button';
 import { CategoryTabs } from '@/components/ui/category-tabs';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { DirectionBadge } from '@/components/ui/direction-badge';
 import { EmptyState, emptyStateActionVariants } from '@/components/ui/empty-state';
-import { FilterPanel, FilterTextField } from '@/components/ui/filter-panel';
+import { FilterPanel, FilterTextField, FilterTriggerButton } from '@/components/ui/filter-panel';
 import { Pagination } from '@/components/ui/pagination';
 import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
 import { SummaryCard } from '@/components/ui/summary-card';
@@ -21,7 +32,6 @@ import {
   type Investment,
 } from '@/features/investments';
 import {
-  isLeaseLoan,
   LOAN_STATUS_LABEL,
   LOAN_STATUS_TONE,
   type Loan,
@@ -35,8 +45,35 @@ import {
   type Transaction,
   type TransactionStatus,
 } from '@/features/transactions';
-import type { CustomerActivityUnavailable, CustomerProfile } from '../types/user';
+import type {
+  CustomerActivityUnavailable,
+  CustomerFreezeReasonCode,
+  CustomerProfile,
+  CustomerRestrictionAction,
+  CustomerRestrictionActorType,
+  CustomerStatusHistoryItem,
+  CustomerTabPage,
+} from '../types/user';
+import {
+  CustomerStatusActionError,
+  fetchAllCustomerInvestmentsTabClient,
+  fetchAllCustomerLoansTabClient,
+  fetchAllCustomerTransactionsTabClient,
+  fetchCustomerInvestmentsTabClient,
+  fetchCustomerLoansTabClient,
+  fetchCustomerStatusHistoryClient,
+  fetchCustomerTransactionsTabClient,
+  freezeCustomerClient,
+  unfreezeCustomerClient,
+  updateCustomerStatusClient,
+} from '../actions/users.client';
 import { formatJoinedDate } from '../utils';
+import {
+  ActivateCustomerModal,
+  DeactivateCustomerModal,
+  FreezeCustomerModal,
+  UnfreezeCustomerModal,
+} from './CustomerStatusConfirmModal';
 
 const PAGE_SIZE = 10;
 
@@ -50,6 +87,25 @@ const USER_STATUS_LABEL: Record<CustomerProfile['user']['status'], string> = {
   active: 'Active',
   pending: 'Incomplete',
   suspended: 'Inactive',
+};
+
+const RESTRICTION_ACTION_LABEL: Record<CustomerRestrictionAction, string> = {
+  FREEZE: 'Frozen',
+  UNFREEZE: 'Unfrozen',
+  BLOCK: 'Blocked',
+  UNBLOCK: 'Unblocked',
+};
+
+const RESTRICTION_ACTOR_LABEL: Record<CustomerRestrictionActorType, string> = {
+  CUSTOMER: 'Customer',
+  ADMIN: 'Admin',
+  SYSTEM: 'System',
+};
+
+const FREEZE_REASON_CODE_LABEL: Record<CustomerFreezeReasonCode, string> = {
+  LOST_DEVICE: 'Lost or stolen device',
+  SUSPECTED_FRAUD: 'Suspected fraud',
+  OTHER: 'Other',
 };
 
 const TRANSACTION_STATUS_TONE: Record<TransactionStatus, StatusTone> = {
@@ -131,23 +187,7 @@ function AmountRangeFilterPanel({
       onOpenChange={handleOpenChange}
       onReset={handleReset}
       onApply={handleApply}
-      trigger={
-        <button
-          type="button"
-          className={cn(
-            'inline-flex h-10 shrink-0 items-center gap-2 rounded-full border bg-white px-4 font-body text-sm font-bold text-ink-strong transition-colors focus-visible:outline-3 focus-visible:outline-primary-500',
-            open ? 'border-primary-500' : 'border-neutral-50 hover:bg-cream-dark',
-          )}
-        >
-          <ListFilter size={16} aria-hidden="true" />
-          Filter
-          {activeCount > 0 && (
-            <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary-500 font-body text-[11px] font-bold text-white">
-              {activeCount}
-            </span>
-          )}
-        </button>
-      }
+      trigger={<FilterTriggerButton open={open} activeCount={activeCount} />}
     >
       <div className="grid grid-cols-2 gap-3">
         <FilterTextField
@@ -155,7 +195,8 @@ function AmountRangeFilterPanel({
           type="number"
           inputMode="decimal"
           min={0}
-          placeholder="e.g. 50,000"
+          prefix="₦"
+          placeholder="0.00"
           value={draft.minAmount}
           onChange={(minAmount) => setDraft({ ...draft, minAmount })}
         />
@@ -164,7 +205,8 @@ function AmountRangeFilterPanel({
           type="number"
           inputMode="decimal"
           min={0}
-          placeholder="e.g. 2,000,000"
+          prefix="₦"
+          placeholder="0.00"
           value={draft.maxAmount}
           onChange={(maxAmount) => setDraft({ ...draft, maxAmount })}
         />
@@ -254,6 +296,17 @@ interface CustomerDetailViewProps {
   investments: Investment[];
   loans: Loan[];
   unavailable?: CustomerActivityUnavailable;
+  leaseLoans?: Loan[];
+  initialTabPages?: {
+    transactions: CustomerTabPage<Transaction>;
+    investments: CustomerTabPage<Investment>;
+    loans: CustomerTabPage<Loan>;
+    lease: CustomerTabPage<Loan>;
+  };
+  canChangeStatus?: boolean;
+  canFreeze?: boolean;
+  isSuperAdmin?: boolean;
+  initialStatusHistory?: CustomerStatusHistoryItem[];
 }
 
 const ALL_AVAILABLE: CustomerActivityUnavailable = {
@@ -264,10 +317,22 @@ const ALL_AVAILABLE: CustomerActivityUnavailable = {
 
 function OverflowMenu({
   isSuspended,
+  canToggleStatus,
+  canFreeze,
+  canUnfreeze,
   onToggleStatus,
+  onFreeze,
+  onUnfreeze,
+  onViewHistory,
 }: {
   isSuspended: boolean;
+  canToggleStatus: boolean;
+  canFreeze: boolean;
+  canUnfreeze: boolean;
   onToggleStatus: () => void;
+  onFreeze: () => void;
+  onUnfreeze: () => void;
+  onViewHistory: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -290,21 +355,60 @@ function OverflowMenu({
       {open && (
         <div
           role="menu"
-          className="absolute top-full right-0 z-20 mt-2 w-48 rounded-xl border border-neutral-25 bg-cream p-1.5 shadow-md"
+          className="absolute top-full right-0 z-20 mt-2 w-52 rounded-xl border border-neutral-25 bg-cream p-1.5 shadow-md"
         >
+          {canFreeze && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onFreeze();
+              }}
+              className="w-full rounded-lg px-3 py-2 text-left font-body text-sm font-semibold text-error-600 transition-colors hover:bg-neutral-25"
+            >
+              Freeze customer
+            </button>
+          )}
+          {canUnfreeze && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onUnfreeze();
+              }}
+              className="w-full rounded-lg px-3 py-2 text-left font-body text-sm font-semibold text-primary-600 transition-colors hover:bg-neutral-25"
+            >
+              Unfreeze customer
+            </button>
+          )}
+          {canToggleStatus && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onToggleStatus();
+              }}
+              className={cn(
+                'w-full rounded-lg px-3 py-2 text-left font-body text-sm font-semibold transition-colors hover:bg-neutral-25',
+                isSuspended ? 'text-success-700' : 'text-error-600',
+              )}
+            >
+              {isSuspended ? 'Activate customer' : 'Deactivate customer'}
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"
             onClick={() => {
               setOpen(false);
-              onToggleStatus();
+              onViewHistory();
             }}
-            className={cn(
-              'w-full rounded-lg px-3 py-2 text-left font-body text-sm font-semibold transition-colors hover:bg-neutral-25',
-              isSuspended ? 'text-success-700' : 'text-error-600',
-            )}
+            className="w-full rounded-lg px-3 py-2 text-left font-body text-sm font-semibold text-ink-strong transition-colors hover:bg-neutral-25"
           >
-            {isSuspended ? 'Activate customer' : 'Deactivate customer'}
+            Status history
           </button>
         </div>
       )}
@@ -314,12 +418,29 @@ function OverflowMenu({
 
 function CustomerDetailView({
   profile,
-  transactions,
-  investments,
-  loans,
+  transactions: initialTransactions,
+  investments: initialInvestments,
+  loans: initialLoans,
   unavailable = ALL_AVAILABLE,
+  leaseLoans: initialLeaseLoans,
+  initialTabPages,
+  canChangeStatus = false,
+  canFreeze = false,
+  isSuperAdmin = false,
+  initialStatusHistory = [],
 }: CustomerDetailViewProps) {
-  const [user, setUser] = useState(profile.user);
+  const router = useRouter();
+  const [userOverride, setUserOverride] = useState<{
+    source: CustomerProfile['user'];
+    value: CustomerProfile['user'];
+  } | null>(null);
+  const user = userOverride?.source === profile.user ? userOverride.value : profile.user;
+  const updateUser = (updater: (prev: CustomerProfile['user']) => CustomerProfile['user']) => {
+    setUserOverride((current) => {
+      const base = current?.source === profile.user ? current.value : profile.user;
+      return { source: profile.user, value: updater(base) };
+    });
+  };
   const [tab, setTab] = useState<Tab>('transactions');
   const [statusFilter, setStatusFilter] = useState('all');
   const [amountFilters, setAmountFilters] = useState<AmountRangeFilters>(
@@ -328,24 +449,272 @@ function CustomerDetailView({
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
 
-  const isSuspended = user.status === 'suspended';
+  const [transactionsPage, setTransactionsPage] = useState<CustomerTabPage<Transaction>>(
+    initialTabPages?.transactions ?? {
+      items: initialTransactions,
+      page: 1,
+      perPage: PAGE_SIZE,
+      total: initialTransactions.length,
+      totalPages: Math.max(1, Math.ceil(initialTransactions.length / PAGE_SIZE)),
+    },
+  );
+  const [investmentsPage, setInvestmentsPage] = useState<CustomerTabPage<Investment>>(
+    initialTabPages?.investments ?? {
+      items: initialInvestments,
+      page: 1,
+      perPage: PAGE_SIZE,
+      total: initialInvestments.length,
+      totalPages: Math.max(1, Math.ceil(initialInvestments.length / PAGE_SIZE)),
+    },
+  );
+  const [loansPage, setLoansPage] = useState<CustomerTabPage<Loan>>(
+    initialTabPages?.loans ?? {
+      items: initialLoans.filter((loan) => loan.category !== 'LEASE'),
+      page: 1,
+      perPage: PAGE_SIZE,
+      total: initialLoans.filter((loan) => loan.category !== 'LEASE').length,
+      totalPages: 1,
+    },
+  );
+  const [leasePage, setLeasePage] = useState<CustomerTabPage<Loan>>(
+    initialTabPages?.lease ?? {
+      items: initialLeaseLoans ?? initialLoans.filter((loan) => loan.category === 'LEASE'),
+      page: 1,
+      perPage: PAGE_SIZE,
+      total: (initialLeaseLoans ?? initialLoans.filter((loan) => loan.category === 'LEASE')).length,
+      totalPages: 1,
+    },
+  );
+  const [tabLoading, setTabLoading] = useState(false);
+  const [fullTabItems, setFullTabItems] = useState<{
+    transactions?: Transaction[];
+    investments?: Investment[];
+    loans?: Loan[];
+    lease?: Loan[];
+  }>({});
+  const [failedFullTabs, setFailedFullTabs] = useState<Partial<Record<Tab, boolean>>>({});
 
-  const nonLeaseLoans = useMemo(() => loans.filter((loan) => !isLeaseLoan(loan)), [loans]);
-  const leaseLoans = useMemo(() => loans.filter((loan) => isLeaseLoan(loan)), [loans]);
+  const [deactivateDialogOpen, setDeactivateDialogOpen] = useState(false);
+  const [activateDialogOpen, setActivateDialogOpen] = useState(false);
+  const [freezeDialogOpen, setFreezeDialogOpen] = useState(false);
+  const [unfreezeDialogOpen, setUnfreezeDialogOpen] = useState(false);
+  const [freezeReasonCode, setFreezeReasonCode] =
+    useState<CustomerFreezeReasonCode>('SUSPECTED_FRAUD');
+  const [statusReason, setStatusReason] = useState('');
+  const [statusSubmitting, setStatusSubmitting] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
+
+  const [historyDialogOpen, setHistoryDialogOpen] = useState(false);
+  const [statusHistory, setStatusHistory] = useState<CustomerStatusHistoryItem[]>(
+    initialStatusHistory,
+  );
+  const [historyLoading, setHistoryLoading] = useState(false);
+
+  const isSuspended = user.status === 'suspended';
+  const rawStatus = user.rawStatus?.toUpperCase() ?? '';
+  const isFrozen =
+    typeof user.isFrozen === 'boolean' ? user.isFrozen : Boolean(user.frozenByCustomer);
+  const canToggleThisCustomer =
+    canChangeStatus &&
+    rawStatus !== 'INACTIVE' &&
+    rawStatus !== 'BANNED' &&
+    user.status !== 'pending';
+  const canFreezeThisCustomer = canFreeze && !isFrozen;
+  const canUnfreezeThisCustomer = isSuperAdmin && isFrozen;
+
+  const transactions = fullTabItems.transactions ?? transactionsPage.items;
+  const investments = fullTabItems.investments ?? investmentsPage.items;
+  const nonLeaseLoans = fullTabItems.loans ?? loansPage.items;
+  const leaseLoans = fullTabItems.lease ?? leasePage.items;
 
   const tabs = [
-    { value: 'transactions' as const, label: 'Transactions', count: transactions.length },
-    { value: 'investments' as const, label: 'Investments', count: investments.length },
-    { value: 'loans' as const, label: 'Loans', count: nonLeaseLoans.length },
-    { value: 'lease' as const, label: 'Lease', count: leaseLoans.length },
+    { value: 'transactions' as const, label: 'Transactions', count: transactionsPage.total },
+    { value: 'investments' as const, label: 'Investments', count: investmentsPage.total },
+    { value: 'loans' as const, label: 'Loans', count: loansPage.total },
+    { value: 'lease' as const, label: 'Lease', count: leasePage.total },
   ];
 
+  async function handleServerPageChange(nextPage: number) {
+    setPage(nextPage);
+    if (!initialTabPages) return;
+    setTabLoading(true);
+    try {
+      const customerSummary = { name: user.name, email: user.email };
+      if (tab === 'transactions') {
+        const next = await fetchCustomerTransactionsTabClient(user.id, customerSummary, {
+          page: nextPage,
+          per_page: PAGE_SIZE,
+        });
+        setTransactionsPage(next);
+      } else if (tab === 'investments') {
+        const next = await fetchCustomerInvestmentsTabClient(
+          user.id,
+          { id: user.id, ...customerSummary },
+          { page: nextPage, per_page: PAGE_SIZE },
+        );
+        setInvestmentsPage(next);
+      } else if (tab === 'loans') {
+        const next = await fetchCustomerLoansTabClient(user.id, 'loan', customerSummary, {
+          page: nextPage,
+          per_page: PAGE_SIZE,
+        });
+        setLoansPage(next);
+      } else {
+        const next = await fetchCustomerLoansTabClient(user.id, 'lease', customerSummary, {
+          page: nextPage,
+          per_page: PAGE_SIZE,
+        });
+        setLeasePage(next);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Unable to load page.');
+    } finally {
+      setTabLoading(false);
+    }
+  }
+
+  async function handleConfirmStatusChange(action: 'ACTIVATE' | 'DEACTIVATE') {
+    const trimmed = statusReason.trim();
+    if (trimmed.length < 10 || trimmed.length > 1000) {
+      setStatusError('Reason must be between 10 and 1000 characters.');
+      return;
+    }
+    setStatusSubmitting(true);
+    setStatusError(null);
+    try {
+      await updateCustomerStatusClient(user.id, { action, reason: trimmed });
+      updateUser((prev) => ({
+        ...prev,
+        status: action === 'ACTIVATE' ? 'active' : 'suspended',
+        rawStatus: action === 'ACTIVATE' ? 'ACTIVE' : 'BLOCKED',
+      }));
+      if (action === 'ACTIVATE') {
+        setActivateDialogOpen(false);
+      } else {
+        setDeactivateDialogOpen(false);
+      }
+      setStatusReason('');
+      toast.success(action === 'ACTIVATE' ? 'Customer activated' : 'Customer deactivated');
+      fetchCustomerStatusHistoryClient(user.id)
+        .then(setStatusHistory)
+        .catch(() => {});
+    } catch (error) {
+      setStatusError(
+        error instanceof Error ? error.message : 'Unable to update customer status.',
+      );
+      if (error instanceof CustomerStatusActionError && error.status === 409) {
+        router.refresh();
+      }
+    } finally {
+      setStatusSubmitting(false);
+    }
+  }
+
+  async function handleConfirmFreeze() {
+    const trimmed = statusReason.trim();
+    if (trimmed.length < 10 || trimmed.length > 1000) {
+      setStatusError('Reason must be between 10 and 1000 characters.');
+      return;
+    }
+    setStatusSubmitting(true);
+    setStatusError(null);
+    try {
+      const result = await freezeCustomerClient(user.id, {
+        reason_code: freezeReasonCode,
+        reason: trimmed,
+      });
+      updateUser((prev) => ({
+        ...prev,
+        isFrozen: true,
+        frozenAt: result?.frozenAt ?? result?.createdAt ?? new Date().toISOString(),
+        frozenBy: result?.changedByEmail ?? result?.changedBy ?? prev.frozenBy ?? null,
+        frozenReason: trimmed,
+      }));
+      setFreezeDialogOpen(false);
+      setStatusReason('');
+      setFreezeReasonCode('SUSPECTED_FRAUD');
+      toast.success('Customer account frozen');
+      fetchCustomerStatusHistoryClient(user.id)
+        .then(setStatusHistory)
+        .catch(() => {});
+      router.refresh();
+    } catch (error) {
+      setStatusError(
+        error instanceof Error ? error.message : 'Unable to freeze customer account.',
+      );
+      if (error instanceof CustomerStatusActionError && error.status === 409) {
+        router.refresh();
+      }
+    } finally {
+      setStatusSubmitting(false);
+    }
+  }
+
+  async function handleConfirmUnfreeze() {
+    const trimmed = statusReason.trim();
+    if (trimmed.length < 10 || trimmed.length > 1000) {
+      setStatusError('Reason must be between 10 and 1000 characters.');
+      return;
+    }
+    setStatusSubmitting(true);
+    setStatusError(null);
+    try {
+      await unfreezeCustomerClient(user.id, { reason: trimmed });
+      updateUser((prev) => ({
+        ...prev,
+        isFrozen: false,
+        frozenByCustomer: false,
+        frozenAt: null,
+        frozenBy: null,
+        frozenReason: null,
+      }));
+      setUnfreezeDialogOpen(false);
+      setStatusReason('');
+      toast.success('Customer account unfrozen');
+      fetchCustomerStatusHistoryClient(user.id)
+        .then(setStatusHistory)
+        .catch(() => {});
+      router.refresh();
+    } catch (error) {
+      setStatusError(
+        error instanceof Error ? error.message : 'Unable to unfreeze customer account.',
+      );
+      if (error instanceof CustomerStatusActionError && error.status === 409) {
+        router.refresh();
+      }
+    } finally {
+      setStatusSubmitting(false);
+    }
+  }
+
+  async function openHistoryDialog() {
+    setHistoryDialogOpen(true);
+    setHistoryLoading(true);
+    try {
+      const latest = await fetchCustomerStatusHistoryClient(user.id);
+      setStatusHistory(latest);
+    } catch {
+      // keep initialStatusHistory if refresh fails
+    } finally {
+      setHistoryLoading(false);
+    }
+  }
+
   function changeTab(next: string) {
-    setTab(next as Tab);
+    const nextTab = next as Tab;
+    setTab(nextTab);
     setStatusFilter('all');
     setAmountFilters(DEFAULT_AMOUNT_RANGE_FILTERS);
     setSearch('');
-    setPage(1);
+    const currentServerPage =
+      nextTab === 'transactions'
+        ? transactionsPage.page
+        : nextTab === 'investments'
+          ? investmentsPage.page
+          : nextTab === 'loans'
+            ? loansPage.page
+            : leasePage.page;
+    setPage(initialTabPages && !fullTabItems[nextTab] ? currentServerPage : 1);
   }
 
   const statusOptions = useMemo(() => {
@@ -380,11 +749,14 @@ function CustomerDetailView({
   const minAmount = parseAmountFilter(amountFilters.minAmount);
   const maxAmount = parseAmountFilter(amountFilters.maxAmount);
 
-  function matchesAmount(amount: number) {
-    if (minAmount !== undefined && amount < minAmount) return false;
-    if (maxAmount !== undefined && amount > maxAmount) return false;
-    return true;
-  }
+  const matchesAmount = useCallback(
+    (amount: number) => {
+      if (minAmount !== undefined && amount < minAmount) return false;
+      if (maxAmount !== undefined && amount > maxAmount) return false;
+      return true;
+    },
+    [minAmount, maxAmount],
+  );
 
   const filteredTransactions = useMemo(
     () =>
@@ -396,7 +768,7 @@ function CustomerDetailView({
           TYPE_LABEL[txn.type].toLowerCase().includes(query);
         return matchesStatus && matchesSearch && matchesAmount(txn.amount);
       }),
-    [transactions, statusFilter, query, minAmount, maxAmount],
+    [transactions, statusFilter, query, matchesAmount],
   );
 
   const filteredInvestments = useMemo(
@@ -410,7 +782,7 @@ function CustomerDetailView({
           inv.product.toLowerCase().includes(query);
         return matchesStatus && matchesSearch && matchesAmount(inv.amount);
       }),
-    [investments, statusFilter, query, minAmount, maxAmount],
+    [investments, statusFilter, query, matchesAmount],
   );
 
   const normalizedLoanStatus = (status: LoanStatus) => {
@@ -436,29 +808,111 @@ function CustomerDetailView({
             .includes(query);
         return matchesStatus && matchesSearch && matchesAmount(loan.amount);
       }),
-    [loanSource, statusFilter, query, minAmount, maxAmount],
+    [loanSource, statusFilter, query, matchesAmount],
   );
 
-  const activeRowCount =
+  const activeServerPage =
+    tab === 'transactions'
+      ? transactionsPage
+      : tab === 'investments'
+        ? investmentsPage
+        : tab === 'loans'
+          ? loansPage
+          : leasePage;
+
+  const isFilteredInTab =
+    statusFilter !== 'all' ||
+    query.length > 0 ||
+    minAmount !== undefined ||
+    maxAmount !== undefined;
+
+  const hasFullTabDataset = Boolean(fullTabItems[tab]);
+  const needsFullTabFetch =
+    Boolean(initialTabPages) &&
+    isFilteredInTab &&
+    activeServerPage.totalPages > 1 &&
+    !hasFullTabDataset &&
+    !failedFullTabs[tab];
+
+  useEffect(() => {
+    if (!needsFullTabFetch) return;
+
+    const controller = new AbortController();
+    const customerSummary = { name: user.name, email: user.email };
+
+    const request =
+      tab === 'transactions'
+        ? fetchAllCustomerTransactionsTabClient(user.id, customerSummary, controller.signal).then(
+            ({ items, truncated }) => {
+              setFullTabItems((prev) => ({ ...prev, transactions: items }));
+              return truncated;
+            },
+          )
+        : tab === 'investments'
+          ? fetchAllCustomerInvestmentsTabClient(
+              user.id,
+              { id: user.id, ...customerSummary },
+              controller.signal,
+            ).then(({ items, truncated }) => {
+              setFullTabItems((prev) => ({ ...prev, investments: items }));
+              return truncated;
+            })
+          : tab === 'loans'
+            ? fetchAllCustomerLoansTabClient(user.id, 'loan', customerSummary, controller.signal).then(
+                ({ items, truncated }) => {
+                  setFullTabItems((prev) => ({ ...prev, loans: items }));
+                  return truncated;
+                },
+              )
+            : fetchAllCustomerLoansTabClient(user.id, 'lease', customerSummary, controller.signal).then(
+                ({ items, truncated }) => {
+                  setFullTabItems((prev) => ({ ...prev, lease: items }));
+                  return truncated;
+                },
+              );
+
+    request
+      .then((truncated) => {
+        if (truncated && !controller.signal.aborted) {
+          toast.info(collectionLimitMessage('records'));
+        }
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setFailedFullTabs((prev) => ({ ...prev, [tab]: true }));
+        toast.error(error instanceof Error ? error.message : 'Unable to load records.');
+      });
+
+    return () => controller.abort();
+  }, [needsFullTabFetch, tab, user.id, user.name, user.email]);
+
+  const isTabBusy = tabLoading || needsFullTabFetch;
+
+  const localRowCount =
     tab === 'transactions'
       ? filteredTransactions.length
       : tab === 'investments'
         ? filteredInvestments.length
         : filteredLoans.length;
-  const pageCount = Math.max(1, Math.ceil(activeRowCount / PAGE_SIZE));
-  const currentPage = Math.min(page, pageCount);
+
+  const useServerPaging = Boolean(initialTabPages) && !isFilteredInTab && !hasFullTabDataset;
+  const activeRowCount = useServerPaging ? activeServerPage.total : localRowCount;
+  const pageCount = useServerPaging
+    ? activeServerPage.totalPages
+    : Math.max(1, Math.ceil(localRowCount / PAGE_SIZE));
+  const currentPage = useServerPaging ? activeServerPage.page : Math.min(page, pageCount);
   const rangeStart = activeRowCount === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
   const rangeEnd = Math.min(currentPage * PAGE_SIZE, activeRowCount);
 
-  const visibleTransactions = filteredTransactions.slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE,
-  );
-  const visibleInvestments = filteredInvestments.slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE,
-  );
-  const visibleLoans = filteredLoans.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const visibleTransactions = useServerPaging
+    ? filteredTransactions
+    : filteredTransactions.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const visibleInvestments = useServerPaging
+    ? filteredInvestments
+    : filteredInvestments.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const visibleLoans = useServerPaging
+    ? filteredLoans
+    : filteredLoans.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   function exportActiveTabToCsv() {
     const filenamePrefix = `${user.name.toLowerCase().replace(/\s+/g, '-')}-${tab}-${Date.now()}.csv`;
@@ -548,6 +1002,16 @@ function CustomerDetailView({
                 <StatusBadge tone={USER_STATUS_TONE[user.status]}>
                   {USER_STATUS_LABEL[user.status]}
                 </StatusBadge>
+                {isFrozen && (
+                  <>
+                    <StatusBadge tone="error">Frozen</StatusBadge>
+                    {user.frozenAt && (
+                      <span className="font-body text-xs font-medium text-neutral-400">
+                        Frozen {formatDateTime(user.frozenAt)}
+                      </span>
+                    )}
+                  </>
+                )}
               </div>
               <p className="mt-0.5 truncate font-body text-[13px] text-neutral-300">
                 {user.email} · {user.phone} · Customer ID {profile.customerRef}
@@ -571,10 +1035,30 @@ function CustomerDetailView({
             </div>
             <OverflowMenu
               isSuspended={isSuspended}
+              canToggleStatus={canToggleThisCustomer}
+              canFreeze={canFreezeThisCustomer}
+              canUnfreeze={canUnfreezeThisCustomer}
               onToggleStatus={() => {
-                setUser((prev) => ({ ...prev, status: isSuspended ? 'active' : 'suspended' }));
-                toast.success(isSuspended ? 'Customer activated' : 'Customer deactivated');
+                setStatusReason('');
+                setStatusError(null);
+                if (isSuspended) {
+                  setActivateDialogOpen(true);
+                } else {
+                  setDeactivateDialogOpen(true);
+                }
               }}
+              onFreeze={() => {
+                setFreezeReasonCode('SUSPECTED_FRAUD');
+                setStatusReason('');
+                setStatusError(null);
+                setFreezeDialogOpen(true);
+              }}
+              onUnfreeze={() => {
+                setStatusReason('');
+                setStatusError(null);
+                setUnfreezeDialogOpen(true);
+              }}
+              onViewHistory={openHistoryDialog}
             />
           </div>
         </div>
@@ -708,7 +1192,7 @@ function CustomerDetailView({
             <div className="max-h-[420px] overflow-auto scrollbar-thin">
               {tab === 'transactions' && (
                 <table className="w-full min-w-[900px] table-fixed border-collapse">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-cream">
                     <tr className="border-b border-neutral-25 text-left">
                       <th className={headCellClass}>Customer</th>
                       <th className={headCellClass}>Reference</th>
@@ -764,7 +1248,7 @@ function CustomerDetailView({
 
               {tab === 'investments' && (
                 <table className="w-full min-w-[900px] table-fixed border-collapse">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-cream">
                     <tr className="border-b border-neutral-25 text-left">
                       <th className={headCellClass}>Customer</th>
                       <th className={headCellClass}>Product</th>
@@ -817,7 +1301,7 @@ function CustomerDetailView({
 
               {(tab === 'loans' || tab === 'lease') && (
                 <table className="w-full min-w-[900px] table-fixed border-collapse">
-                  <thead>
+                  <thead className="sticky top-0 z-10 bg-cream">
                     <tr className="border-b border-neutral-25 text-left">
                       <th className={headCellClass}>Customer</th>
                       <th className={headCellClass}>Product</th>
@@ -874,17 +1358,146 @@ function CustomerDetailView({
               <Pagination
                 page={currentPage}
                 pageCount={pageCount}
-                onPageChange={setPage}
+                onPageChange={useServerPaging ? handleServerPageChange : setPage}
                 summary={
-                  activeRowCount > 0
-                    ? `Showing ${rangeStart}–${rangeEnd} of ${activeRowCount}`
-                    : undefined
+                  isTabBusy
+                    ? 'Loading…'
+                    : activeRowCount > 0
+                      ? `Showing ${rangeStart}–${rangeEnd} of ${activeRowCount}`
+                      : undefined
                 }
               />
             </div>
           </>
         )}
       </div>
+
+      <DeactivateCustomerModal
+        open={deactivateDialogOpen}
+        onOpenChange={setDeactivateDialogOpen}
+        customerName={user.name}
+        reason={statusReason}
+        onReasonChange={(value) => {
+          setStatusReason(value);
+          if (statusError) setStatusError(null);
+        }}
+        error={statusError}
+        submitting={statusSubmitting}
+        onConfirm={() => handleConfirmStatusChange('DEACTIVATE')}
+      />
+
+      <ActivateCustomerModal
+        open={activateDialogOpen}
+        onOpenChange={setActivateDialogOpen}
+        customerName={user.name}
+        reason={statusReason}
+        onReasonChange={(value) => {
+          setStatusReason(value);
+          if (statusError) setStatusError(null);
+        }}
+        error={statusError}
+        submitting={statusSubmitting}
+        onConfirm={() => handleConfirmStatusChange('ACTIVATE')}
+      />
+
+      <FreezeCustomerModal
+        open={freezeDialogOpen}
+        onOpenChange={setFreezeDialogOpen}
+        customerName={user.name}
+        reasonCode={freezeReasonCode}
+        onReasonCodeChange={setFreezeReasonCode}
+        reason={statusReason}
+        onReasonChange={(value) => {
+          setStatusReason(value);
+          if (statusError) setStatusError(null);
+        }}
+        error={statusError}
+        submitting={statusSubmitting}
+        onConfirm={handleConfirmFreeze}
+      />
+
+      <UnfreezeCustomerModal
+        open={unfreezeDialogOpen}
+        onOpenChange={setUnfreezeDialogOpen}
+        customerName={user.name}
+        reason={statusReason}
+        onReasonChange={(value) => {
+          setStatusReason(value);
+          if (statusError) setStatusError(null);
+        }}
+        error={statusError}
+        submitting={statusSubmitting}
+        onConfirm={handleConfirmUnfreeze}
+      />
+
+      <Dialog open={historyDialogOpen} onOpenChange={setHistoryDialogOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Customer status history</DialogTitle>
+            <DialogDescription>
+              Audit log of account freezes, unfreezes, blocks, and unblocks.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[360px] overflow-y-auto py-2">
+            {historyLoading && statusHistory.length === 0 ? (
+              <p className="py-6 text-center font-body text-sm text-neutral-300">
+                Loading status history…
+              </p>
+            ) : statusHistory.length === 0 ? (
+              <p className="py-6 text-center font-body text-sm text-neutral-300">
+                No status changes recorded for this customer yet.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-3">
+                {statusHistory.map((item) => {
+                  const actionLabel = item.action
+                    ? RESTRICTION_ACTION_LABEL[item.action]
+                    : `${item.oldStatus} → ${item.newStatus}`;
+                  const actorLabel = item.actorType
+                    ? RESTRICTION_ACTOR_LABEL[item.actorType]
+                    : null;
+                  const reasonCodeLabel = item.reasonCode
+                    ? FREEZE_REASON_CODE_LABEL[item.reasonCode]
+                    : null;
+
+                  return (
+                    <li
+                      key={item.id}
+                      className="rounded-lg border border-neutral-25 bg-cream-dark p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-body text-xs font-bold text-ink-strong">
+                            {actionLabel}
+                          </span>
+                          {reasonCodeLabel && (
+                            <span className="font-body text-[11px] font-medium text-neutral-400">
+                              · {reasonCodeLabel}
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-body text-[11px] text-neutral-300">
+                          {item.changedAt ? formatDateTime(item.changedAt) : '—'}
+                        </span>
+                      </div>
+                      <p className="mt-1 font-body text-xs text-ink-strong">{item.reason}</p>
+                      <p className="mt-1 font-body text-[11px] text-neutral-300">
+                        Changed by: {item.changedBy}
+                        {actorLabel ? ` (${actorLabel})` : ''}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setHistoryDialogOpen(false)}>
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

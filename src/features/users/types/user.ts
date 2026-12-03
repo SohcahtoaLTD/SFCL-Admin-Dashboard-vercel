@@ -9,6 +9,12 @@ export interface AdminUser {
   phone: string;
   role: UserRole;
   status: UserStatus;
+  rawStatus?: string;
+  isFrozen?: boolean;
+  frozenByCustomer?: boolean;
+  frozenAt?: string | null;
+  frozenBy?: string | null;
+  frozenReason?: string | null;
   tier?: string | null;
   walletBalance?: number | null;
   /** ISO 8601 timestamp. */
@@ -123,3 +129,48 @@ export interface CustomerActivityUnavailable {
   investments: boolean;
   loans: boolean;
 }
+
+export interface CustomerTabPage<T> {
+  items: T[];
+  page: number;
+  perPage: number;
+  total: number;
+  totalPages: number;
+}
+
+export type CustomerFreezeReasonCode = 'LOST_DEVICE' | 'SUSPECTED_FRAUD' | 'OTHER';
+
+export type CustomerRestrictionAction = 'FREEZE' | 'UNFREEZE' | 'BLOCK' | 'UNBLOCK';
+
+export type CustomerRestrictionActorType = 'CUSTOMER' | 'ADMIN' | 'SYSTEM';
+
+export interface CustomerStatusHistoryItem {
+  id: string;
+  action?: CustomerRestrictionAction | null;
+  actorType?: CustomerRestrictionActorType | null;
+  reasonCode?: CustomerFreezeReasonCode | null;
+  oldStatus: string;
+  newStatus: string;
+  reason: string;
+  changedBy: string;
+  changedAt: string;
+}
+
+export interface CustomerRestrictionEventResult {
+  id: string;
+  userId: string;
+  action?: CustomerRestrictionAction | null;
+  actorType?: CustomerRestrictionActorType | null;
+  reasonCode?: CustomerFreezeReasonCode | null;
+  fromStatus: string | null;
+  toStatus: string | null;
+  reason: string;
+  changedBy: string;
+  changedByEmail: string | null;
+  createdAt: string;
+  frozenAt?: string | null;
+}
+
+export type FreezeCustomerResult = CustomerRestrictionEventResult;
+
+export type UnfreezeCustomerResult = CustomerRestrictionEventResult;

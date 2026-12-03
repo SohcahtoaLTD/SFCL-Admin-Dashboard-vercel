@@ -129,7 +129,7 @@ describe('RecentActivityTable', () => {
     expect(screen.getByText('Ngozi Eze')).toBeTruthy();
   });
 
-  it('scrolls table items inside a bounded container without sticky headings', () => {
+  it('scrolls table items inside a bounded container with sticky headings', () => {
     render(<RecentActivityTable investments={SAMPLE_INVESTMENTS} loans={SAMPLE_LOANS} />);
 
     const table = screen.getByRole('table');
@@ -137,10 +137,12 @@ describe('RecentActivityTable', () => {
     expect(scrollWrapper?.className).toContain('overflow-auto');
     expect(scrollWrapper?.className).toContain('max-h-[420px]');
 
+    const thead = table.querySelector('thead');
+    expect(thead?.className).toContain('sticky');
+    expect(thead?.className).toContain('top-0');
+
     const headers = screen.getAllByRole('columnheader');
     expect(headers).toHaveLength(8);
-    expect(headers[0]?.className).not.toContain('sticky');
-    expect(headers[0]?.className).not.toContain('top-0');
   });
 
   it('truncates long loan references, maps loan rate and maturity, and filters Lease rows into the Lease tab', () => {

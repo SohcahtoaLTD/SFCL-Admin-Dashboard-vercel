@@ -4,7 +4,7 @@ import {
   buildLoanQueryString,
   buildLoanSummary,
   buildStatementRequestsQueryString,
-  collectAllLoanPages,
+  parseLoansReportResponse,
   parseLoansResponse,
   parseStatementRequestsResponse,
 } from '../mappers';
@@ -153,14 +153,23 @@ export function getDemoLoansSummary(): LoanSummary {
 }
 
 export async function getLoansSummary(): Promise<LoanSummary> {
-  if (isLiveLoansApi()) {
-    const allLoans = await collectAllLoanPages((page, perPage) =>
-      getLoans({ page, per_page: perPage }),
-    );
-    return buildLoanSummary(allLoans);
+  if (!isLiveLoansApi()) {
+    return buildLoanSummary(MOCK_LOANS);
   }
 
-  return buildLoanSummary(MOCK_LOANS);
+  const response = await authenticatedServerFetch('/api/user/admin/reports/loans');
+  if (!response.ok) {
+    throw new Error('Unable to load loans summary. Please try again.');
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error('Unable to load loans summary. Please try again.');
+  }
+
+  return parseLoansReportResponse(payload);
 }
 
 export async function getLoans(params: LoanListParams = {}): Promise<PaginatedLoans> {

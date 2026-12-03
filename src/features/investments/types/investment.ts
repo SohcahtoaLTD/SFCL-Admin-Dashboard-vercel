@@ -1,13 +1,27 @@
+import type { SharedDateRangePreset } from '@/lib/filters';
+
 export type ApiInvestmentSubscriptionStatus = 'RUNNING' | 'ENDED';
 
 export type InvestmentStatus = 'running' | 'ended';
 
+export type InvestmentTenorFilter = 'all' | '90' | '180' | '270' | '365';
+
 export interface InvestmentFilters {
+  dateRange: SharedDateRangePreset;
+  dateFrom: string;
+  dateTo: string;
+  product: string;
+  tenor: InvestmentTenorFilter;
   subscriptionAmount: string;
   accruedInterest: string;
 }
 
 export const DEFAULT_INVESTMENT_FILTERS: InvestmentFilters = {
+  dateRange: 'all',
+  dateFrom: '',
+  dateTo: '',
+  product: 'all',
+  tenor: 'all',
   subscriptionAmount: '',
   accruedInterest: '',
 };

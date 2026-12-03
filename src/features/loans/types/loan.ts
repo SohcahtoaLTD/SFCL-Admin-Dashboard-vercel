@@ -61,6 +61,53 @@ export interface LoanCustomerDto {
   phone: string | null;
 }
 
+export type LoanDetailsKind = 'BUSINESS' | 'EMPLOYMENT' | 'OTHER_INCOME';
+
+export type LeaseApplicantType = 'INDIVIDUAL' | 'CORPORATE';
+
+export interface LoanBusinessDetails {
+  businessName: string | null;
+  rcNumber: string | null;
+  businessAddress: string | null;
+  dateOfIncorporation: string | null;
+  yearsInOperation: string | null;
+  monthlyRevenue: string | null;
+  repaymentFrequency: string | null;
+  averageMonthlyTurnover: number | null;
+  industrySector: string | null;
+  businessType: string | null;
+  disbursementMethod: string | null;
+  existingObligations: string | null;
+  tinNumber: string | null;
+}
+
+export interface LoanEmploymentDetails {
+  employerName: string | null;
+  employerAddress: string | null;
+  workEmail: string | null;
+  jobTitle: string | null;
+  employeeNumber: string | null;
+  employmentType: string | null;
+  dateOfEmployment: string | null;
+  yearsWithEmployer: string | null;
+  monthlyNetSalary: number | null;
+}
+
+export interface LoanOtherIncomeDetails {
+  monthlyRevenue: string | null;
+  averageMonthlyTurnover: number | null;
+  existingObligations: string | null;
+}
+
+export interface LoanApplicationDetails {
+  kind: LoanDetailsKind | null;
+  required: boolean;
+  applicantType: LeaseApplicantType | null;
+  business: LoanBusinessDetails | null;
+  employment: LoanEmploymentDetails | null;
+  otherIncome: LoanOtherIncomeDetails | null;
+}
+
 export interface LoanDto {
   id: string;
   applicationReference: string;
@@ -81,6 +128,7 @@ export interface LoanDto {
   loanProduct: LoanProductDto | null;
   requiredLoanApplicationDocument: unknown[];
   customer: LoanCustomerDto | null;
+  details?: unknown;
   createdAt: string;
   updatedAt: string;
 }
@@ -106,6 +154,7 @@ export interface Loan {
   totalInterest?: number;
   status: LoanStatus;
   requested: string;
+  details?: LoanApplicationDetails | null;
 }
 
 export interface LoanListParams {

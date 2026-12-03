@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchCustomerOverviewClient, fetchCustomersClient } from '../actions/users.client';
+import { fetchAllCustomersClient, fetchCustomerOverviewClient } from '../actions/users.client';
 import { DEFAULT_CUSTOMERS_PER_PAGE } from '../mappers';
 import type {
   AdminUser,
@@ -115,15 +115,17 @@ export function useUsersTable({
   const [retryNonce, setRetryNonce] = useState(0);
 
   const perPageConfig = initialData.meta.perPage || DEFAULT_CUSTOMERS_PER_PAGE;
-  const requestKey = `${page}:${retryNonce}`;
+  const requestKey = `${retryNonce}`;
   const [resolved, setResolved] = useState<{
     key: string;
-    data: PaginatedCustomers;
+    users: AdminUser[];
+    truncated: boolean;
     overview: CustomerOverviewSummary;
     error: string | null;
   }>({
     key: isLiveApi ? '' : requestKey,
-    data: initialData,
+    users: initialData.data,
+    truncated: false,
     overview: initialOverview,
     error: initialError,
   });
@@ -131,35 +133,34 @@ export function useUsersTable({
 
   function setStatus(nextStatus: StatusFilter) {
     setStatusState(nextStatus);
-    if (!isLiveApi) setPage(1);
+    setPage(1);
   }
 
   function setSearch(nextSearch: string) {
     setSearchState(nextSearch);
-    if (!isLiveApi) setPage(1);
+    setPage(1);
   }
 
   function setFilters(nextFilters: UserFilters) {
     setFiltersState(nextFilters);
-    if (!isLiveApi) setPage(1);
+    setPage(1);
   }
 
   useEffect(() => {
     if (!isLiveApi) return;
 
     const controller = new AbortController();
-    const activeKey = `${page}:${retryNonce}`;
+    const activeKey = `${retryNonce}`;
     const shouldFetchOverview = !overviewLoaded.current || retryNonce > 0;
 
-    fetchCustomersClient({ page, per_page: perPageConfig }, controller.signal)
-      .then(async (result) => {
+    fetchAllCustomersClient(controller.signal)
+      .then(async ({ items: users, truncated }) => {
         if (controller.signal.aborted) return;
         let nextOverview: CustomerOverviewSummary | null = null;
         if (shouldFetchOverview) {
-          nextOverview = await fetchCustomerOverviewClient(
-            page === 1 ? result : undefined,
-            controller.signal,
-          ).catch(() => null);
+          nextOverview = await fetchCustomerOverviewClient(undefined, controller.signal).catch(
+            () => null,
+          );
           if (!controller.signal.aborted && nextOverview) {
             overviewLoaded.current = true;
           }
@@ -167,7 +168,8 @@ export function useUsersTable({
         if (controller.signal.aborted) return;
         setResolved((prev) => ({
           key: activeKey,
-          data: result,
+          users,
+          truncated,
           overview: nextOverview ?? prev.overview,
           error: null,
         }));
@@ -176,14 +178,15 @@ export function useUsersTable({
         if (controller.signal.aborted) return;
         setResolved((prev) => ({
           key: activeKey,
-          data: prev.data,
+          users: prev.users,
+          truncated: prev.truncated,
           overview: prev.overview,
           error: err instanceof Error ? err.message : 'Unable to load customers. Please try again.',
         }));
       });
 
     return () => controller.abort();
-  }, [isLiveApi, page, perPageConfig, retryNonce]);
+  }, [isLiveApi, retryNonce]);
 
   const retry = useCallback(() => {
     setRetryNonce((value) => value + 1);
@@ -192,21 +195,18 @@ export function useUsersTable({
   const updateUserStatus = useCallback((userId: string, nextStatus: UserStatus) => {
     setResolved((prev) => ({
       ...prev,
-      data: {
-        ...prev.data,
-        data: prev.data.data.map((item) => (item.id === userId ? { ...item, status: nextStatus } : item)),
-      },
+      users: prev.users.map((item) => (item.id === userId ? { ...item, status: nextStatus } : item)),
     }));
   }, []);
 
-  const pageData = resolved.data;
   const overview = resolved.overview;
   const isLoading = isLiveApi && resolved.key !== requestKey;
   const error = resolved.error;
+  const isTruncated = isLiveApi && resolved.key === requestKey && resolved.truncated;
 
-  const visibleRows = useMemo(() => {
+  const filteredRows = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return pageData.data.filter((user: AdminUser) => {
+    return resolved.users.filter((user: AdminUser) => {
       if (status !== 'all' && user.status !== status) return false;
 
       if (query && !user.name.toLowerCase().includes(query) && !user.email.toLowerCase().includes(query)) {
@@ -232,13 +232,18 @@ export function useUsersTable({
 
       return true;
     });
-  }, [pageData.data, status, search, filters]);
+  }, [resolved.users, status, search, filters]);
 
-  const perPage = pageData.meta.perPage || DEFAULT_CUSTOMERS_PER_PAGE;
-  const pageCount = Math.max(1, pageData.meta.lastPage || 1);
-  const totalCount = pageData.meta.total;
-  const startItem = visibleRows.length === 0 ? 0 : (page - 1) * perPage + 1;
-  const endItem = visibleRows.length === 0 ? 0 : (page - 1) * perPage + visibleRows.length;
+  const perPage = perPageConfig;
+  const totalCount = filteredRows.length;
+  const pageCount = Math.max(1, Math.ceil(totalCount / perPage));
+  const currentPage = Math.min(page, pageCount);
+  const visibleRows = useMemo(
+    () => filteredRows.slice((currentPage - 1) * perPage, currentPage * perPage),
+    [filteredRows, currentPage, perPage],
+  );
+  const startItem = totalCount === 0 ? 0 : (currentPage - 1) * perPage + 1;
+  const endItem = Math.min(currentPage * perPage, totalCount);
 
   return {
     status,
@@ -247,8 +252,8 @@ export function useUsersTable({
     setSearch,
     filters,
     setFilters,
-    rows: visibleRows,
-    page,
+    rows: filteredRows,
+    page: currentPage,
     setPage,
     pageCount,
     totalCount,
@@ -258,6 +263,8 @@ export function useUsersTable({
     endItem,
     isLoading,
     error,
+    /** True when search and filters only cover the first `MAX_COLLECTION_ROWS` customers. */
+    isTruncated,
     retry,
     updateUserStatus,
   };

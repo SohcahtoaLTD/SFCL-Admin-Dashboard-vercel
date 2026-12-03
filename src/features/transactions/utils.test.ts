@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Transaction, TransactionDto } from './types/transaction';
+import type { Transaction } from './types/transaction';
 import {
   EMPTY_TRANSACTION_SUMMARY,
   getTransactionCustomerDisplay,
@@ -31,22 +31,6 @@ function makeTransaction(overrides: Partial<Transaction>): Transaction {
     fraudFlag: { flagged: false, reason: null },
     beneficiary: null,
     auditTrail: [],
-    ...overrides,
-  };
-}
-
-function makeDto(overrides: Partial<TransactionDto>): TransactionDto {
-  return {
-    id: 'c1f7b0e1-7489-4fa2-938b-111111111111',
-    user_id: '48a57318-e01a-4594-a42b-222222222222',
-    txn_ref: 'TXN_001',
-    amount: 1000,
-    transaction_type: 'CREDIT',
-    transaction_status: 'SUCCESSFUL',
-    recipient_Name: 'Test User',
-    recipient_account: '0123456789',
-    createdAt: '2026-11-17T09:15:30.000Z',
-    updatedAt: '2026-11-17T09:15:31.000Z',
     ...overrides,
   };
 }
@@ -84,50 +68,40 @@ describe('getTransactionsSummary', () => {
     vi.clearAllMocks();
   });
 
-  it('aggregates summary across all pages when live API is paginated', async () => {
-
-    mockAuthenticatedServerFetch
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          success: true,
-          data: [
-            makeDto({ id: '1', transaction_type: 'CREDIT', transaction_status: 'SUCCESSFUL', amount: 5000 }),
-            makeDto({ id: '2', transaction_type: 'DEBIT', transaction_status: 'FAILED', amount: 2000 }),
-          ],
-          meta: { total: 3, page: 1, last_page: 2, per_page: 2 },
-        }),
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          success: true,
-          data: [makeDto({ id: '3', transaction_type: 'DEBIT', transaction_status: 'PENDING', amount: 3000 })],
-          meta: { total: 3, page: 2, last_page: 2, per_page: 2 },
-        }),
-      });
+  it('fetches pre-aggregated summary from GET /api/user/admin/reports/transactions', async () => {
+    mockAuthenticatedServerFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          from: '2026-11-01',
+          to: '2026-11-30',
+          totalTransactions: 1240,
+          inflows: { count: 610, amount: 48200000 },
+          outflows: { count: 540, amount: 39100000 },
+          failed: { count: 41, amount: 2100000 },
+          pending: { count: 12, amount: 640000 },
+          reversed: { count: 3 },
+        },
+      }),
+    });
 
     const { getTransactionsSummary } = await import('./actions/transactions');
-    const summary = await getTransactionsSummary();
+    const summary = await getTransactionsSummary({ from: '2026-11-01', to: '2026-11-30' });
 
-    expect(mockAuthenticatedServerFetch).toHaveBeenCalledTimes(2);
-    expect(mockAuthenticatedServerFetch).toHaveBeenNthCalledWith(
-      1,
-      '/api/transactions/transaction?page=1&per_page=100',
-    );
-    expect(mockAuthenticatedServerFetch).toHaveBeenNthCalledWith(
-      2,
-      '/api/transactions/transaction?page=2&per_page=2',
+    expect(mockAuthenticatedServerFetch).toHaveBeenCalledTimes(1);
+    expect(mockAuthenticatedServerFetch).toHaveBeenCalledWith(
+      '/api/user/admin/reports/transactions?from=2026-11-01&to=2026-11-30',
     );
     expect(summary).toEqual({
-      inflowCount: 1,
-      totalInflow: 5000,
-      outflowCount: 2,
-      totalOutflow: 0,
-      failedCount: 1,
-      failedAmount: 2000,
-      pendingCount: 1,
-      pendingAmount: 3000,
+      inflowCount: 610,
+      totalInflow: 48200000,
+      outflowCount: 540,
+      totalOutflow: 39100000,
+      failedCount: 41,
+      failedAmount: 2100000,
+      pendingCount: 12,
+      pendingAmount: 640000,
     });
   });
 });

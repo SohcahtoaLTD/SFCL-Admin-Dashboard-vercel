@@ -47,17 +47,61 @@ describe('authenticated API proxy allowlist', () => {
     expect((await call(POST, 'POST', '/api/user/admin/support-requests', '{}')).status).toBe(404);
   });
 
-  it('refuses addresses no screen uses yet, including changing a customer', async () => {
+  it('allows admin report summaries, customer detail tabs, and customer status updates with strict methods', async () => {
+    expect((await call(GET, 'GET', '/api/user/admin/reports/loans')).status).toBe(200);
+    expect((await call(GET, 'GET', '/api/user/admin/reports/customers')).status).toBe(200);
+    expect((await call(GET, 'GET', `/api/user/admin/customers/${CUSTOMER_ID}/transactions`)).status).toBe(200);
+    expect((await call(GET, 'GET', `/api/user/admin/customers/${CUSTOMER_ID}/investments`)).status).toBe(200);
+    expect((await call(GET, 'GET', `/api/user/admin/customers/${CUSTOMER_ID}/loans`)).status).toBe(200);
+    expect((await call(GET, 'GET', `/api/user/admin/customers/${CUSTOMER_ID}/status-history`)).status).toBe(200);
+    expect(
+      (
+        await call(
+          PATCH,
+          'PATCH',
+          `/api/user/admin/customers/${CUSTOMER_ID}/status`,
+          JSON.stringify({ action: 'DEACTIVATE', reason: 'Reported compromised device' }),
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await call(
+          POST,
+          'POST',
+          `/api/user/admin/customers/${CUSTOMER_ID}/freeze`,
+          JSON.stringify({
+            reason_code: 'SUSPECTED_FRAUD',
+            reason: 'Customer called from registered number; ticket #1234',
+          }),
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await call(
+          POST,
+          'POST',
+          `/api/user/admin/customers/${CUSTOMER_ID}/unfreeze`,
+          JSON.stringify({ reason: 'Called the customer and confirmed identity' }),
+        )
+      ).status,
+    ).toBe(200);
+    expect(authenticatedServerFetch).toHaveBeenCalledTimes(9);
+
+    expect((await call(POST, 'POST', '/api/user/admin/reports/customers', '{}')).status).toBe(404);
+    expect((await call(GET, 'GET', `/api/user/admin/customers/${CUSTOMER_ID}/status`)).status).toBe(404);
+    expect((await call(GET, 'GET', `/api/user/admin/customers/${CUSTOMER_ID}/freeze`)).status).toBe(404);
+    expect((await call(GET, 'GET', `/api/user/admin/customers/${CUSTOMER_ID}/unfreeze`)).status).toBe(404);
+  });
+
+  it('refuses addresses no screen calls from the browser', async () => {
     for (const [handler, method, path] of [
-      [PATCH, 'PATCH', `/api/user/admin/customers/${CUSTOMER_ID}/status`],
       [GET, 'GET', `/api/user/admin/customers/${CUSTOMER_ID}`],
-      [GET, 'GET', '/api/user/admin/reports/customers'],
       [GET, 'GET', '/api/user/admin/dashboard'],
       [GET, 'GET', '/api/user/admin/me'],
     ] as const) {
-      expect(
-        (await call(handler, method, path, method === 'PATCH' ? '{}' : undefined)).status,
-      ).toBe(404);
+      expect((await call(handler, method, path)).status).toBe(404);
     }
     expect(authenticatedServerFetch).not.toHaveBeenCalled();
   });

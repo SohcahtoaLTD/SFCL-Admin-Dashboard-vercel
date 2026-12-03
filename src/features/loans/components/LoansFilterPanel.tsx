@@ -1,24 +1,39 @@
 'use client';
 
 import { useState } from 'react';
-import { Sort } from 'iconsax-reactjs';
 import {
+  FilterDateRangeFields,
   FilterOptionGroup,
   FilterPanel,
+  FilterTextField,
+  FilterTriggerButton,
 } from '@/components/ui/filter-panel';
-import type { LoanCategoryFilter, LoanStatusFilter } from '../hooks/useLoansTable';
+import { useFilterDraft } from '@/hooks/useFilterDraft';
+import { DATE_RANGE_PRESET_OPTIONS, validateCustomDateRange } from '@/lib/filters';
+import {
+  DEFAULT_LOAN_ADVANCED_FILTERS,
+  type LoanAdvancedFilters,
+  type LoanCategoryFilter,
+  type LoanStatusFilter,
+} from '../hooks/useLoansTable';
 
-export interface LoanFilters {
+export interface LoanFilters extends LoanAdvancedFilters {
   category: LoanCategoryFilter;
   status: LoanStatusFilter;
 }
 
-const CATEGORY_FILTER_OPTIONS: readonly (readonly [LoanCategoryFilter, string])[] = [
+const DEFAULT_LOAN_FILTERS: LoanFilters = {
+  ...DEFAULT_LOAN_ADVANCED_FILTERS,
+  category: 'all',
+  status: 'all',
+};
+
+const PRODUCT_FILTER_OPTIONS: readonly (readonly [LoanCategoryFilter, string])[] = [
   ['all', 'All'],
-  ['BUSINESS', 'SMEs/Businesses'],
-  ['PERSONAL', 'Personal'],
-  ['LEASE', 'Lease'],
+  ['BUSINESS', 'Business loans'],
+  ['PERSONAL', 'Individuals & families'],
   ['PUBLIC_SECTOR', 'Public sector loans'],
+  ['LEASE', 'Assets & energy'],
 ];
 
 const STATUS_FILTER_OPTIONS: readonly (readonly [LoanStatusFilter, string])[] = [
@@ -30,69 +45,101 @@ const STATUS_FILTER_OPTIONS: readonly (readonly [LoanStatusFilter, string])[] = 
   ['CLOSED', 'Matured'],
 ];
 
+function sanitizeCurrencyInput(value: string): string {
+  const cleaned = value.replace(/[^\d.]/g, '');
+  const [integerPart, ...decimalParts] = cleaned.split('.');
+  return decimalParts.length > 0 ? `${integerPart}.${decimalParts.join('')}` : integerPart;
+}
+
 interface LoansFilterPanelProps {
-  category: LoanCategoryFilter;
-  status: LoanStatusFilter;
+  filters: LoanFilters;
   onApply: (filters: LoanFilters) => void;
 }
 
-function LoansFilterPanel({ category, status, onApply }: LoansFilterPanelProps) {
+function LoansFilterPanel({ filters, onApply }: LoansFilterPanelProps) {
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState<LoanFilters>({ category, status });
+  const { draft, error, update, reset, apply } = useFilterDraft({
+    applied: filters,
+    open,
+    defaults: DEFAULT_LOAN_FILTERS,
+    onApply,
+    onOpenChange: setOpen,
+    validate: validateCustomDateRange,
+  });
 
-  function handleOpenChange(next: boolean) {
-    if (next) setDraft({ category, status });
-    setOpen(next);
-  }
-
-  function handleApply() {
-    onApply(draft);
-    setOpen(false);
-  }
-
-  function handleReset() {
-    const reset: LoanFilters = { category: 'all', status: 'all' };
-    setDraft(reset);
-    onApply(reset);
-    setOpen(false);
-  }
-
-  const activeCount = (category !== 'all' ? 1 : 0) + (status !== 'all' ? 1 : 0);
+  const activeCount =
+    (filters.dateRange !== 'all' ? 1 : 0) +
+    (filters.minAmount.trim() || filters.maxAmount.trim() ? 1 : 0) +
+    (filters.category !== 'all' ? 1 : 0) +
+    (filters.status !== 'all' ? 1 : 0);
 
   return (
     <FilterPanel
       title="Filter loans"
       open={open}
-      onOpenChange={handleOpenChange}
-      onReset={handleReset}
-      onApply={handleApply}
-      trigger={
-        <button
-          type="button"
-          className={`inline-flex h-10 shrink-0 items-center gap-2 rounded-full border bg-base-white px-4 font-body text-sm font-bold text-ink-strong transition-colors focus-visible:outline-3 focus-visible:outline-primary-500 ${open ? 'border-primary-500' : 'border-neutral-50 hover:bg-cream-dark'}`}
-        >
-          <Sort size={18} variant="Broken" aria-hidden="true" />
-          Filter
-          {activeCount > 0 && (
-            <span className="inline-flex size-5 items-center justify-center rounded-full bg-primary-500 font-body text-[11px] font-bold text-base-white">
-              {activeCount}
-            </span>
-          )}
-        </button>
-      }
+      onOpenChange={setOpen}
+      onReset={reset}
+      onApply={apply}
+      trigger={<FilterTriggerButton open={open} activeCount={activeCount} />}
     >
+      <div className="space-y-4">
+        <FilterOptionGroup
+          legend="Date range"
+          value={draft.dateRange}
+          options={DATE_RANGE_PRESET_OPTIONS}
+          onChange={(dateRange) =>
+            update({ dateRange, ...(dateRange === 'custom' ? {} : { dateFrom: '', dateTo: '' }) })
+          }
+        />
+
+        {draft.dateRange === 'custom' && (
+          <FilterDateRangeFields
+            from={draft.dateFrom}
+            to={draft.dateTo}
+            error={error}
+            onChange={({ from, to }) =>
+              update({
+                ...(from !== undefined ? { dateFrom: from } : {}),
+                ...(to !== undefined ? { dateTo: to } : {}),
+              })
+            }
+          />
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <FilterTextField
+          label="Min amount (₦)"
+          type="text"
+          inputMode="decimal"
+          prefix="₦"
+          placeholder="0.00"
+          value={draft.minAmount}
+          onChange={(minAmount) => update({ minAmount: sanitizeCurrencyInput(minAmount) })}
+        />
+        <FilterTextField
+          label="Max amount (₦)"
+          type="text"
+          inputMode="decimal"
+          prefix="₦"
+          placeholder="0.00"
+          value={draft.maxAmount}
+          onChange={(maxAmount) => update({ maxAmount: sanitizeCurrencyInput(maxAmount) })}
+        />
+      </div>
+
       <FilterOptionGroup
-        legend="Loan type"
+        legend="Product"
         value={draft.category}
-        options={CATEGORY_FILTER_OPTIONS}
-        onChange={(nextCategory) => setDraft({ ...draft, category: nextCategory })}
+        options={PRODUCT_FILTER_OPTIONS}
+        onChange={(category) => update({ category })}
       />
 
       <FilterOptionGroup
         legend="Status"
         value={draft.status}
         options={STATUS_FILTER_OPTIONS}
-        onChange={(nextStatus) => setDraft({ ...draft, status: nextStatus })}
+        onChange={(status) => update({ status })}
       />
     </FilterPanel>
   );

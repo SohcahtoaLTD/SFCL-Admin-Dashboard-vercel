@@ -1,12 +1,14 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
+import { connection } from 'next/server';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   buildInvestmentProductSummaries,
   InvestmentsView,
   type Investment,
+  type InvestmentProductSummary,
 } from '@/features/investments';
-import { getAllInvestments } from '@/features/investments/server';
+import { getAllInvestments, getInvestmentsSummary } from '@/features/investments/server';
 
 export const metadata: Metadata = {
   title: 'Investments',
@@ -35,17 +37,30 @@ function InvestmentsFallback() {
 }
 
 async function InvestmentsContent() {
+  await connection();
   let investments: Investment[] = [];
+  let productSummaries: InvestmentProductSummary[] = [];
   let initialError: string | null = null;
 
-  try {
-    investments = await getAllInvestments();
-  } catch (err) {
+  const [investmentsResult, summaryResult] = await Promise.allSettled([
+    getAllInvestments(),
+    getInvestmentsSummary(),
+  ]);
+
+  if (investmentsResult.status === 'fulfilled') {
+    investments = investmentsResult.value;
+  } else {
     initialError =
-      err instanceof Error ? err.message : 'Unable to load investments. Please try again.';
+      investmentsResult.reason instanceof Error
+        ? investmentsResult.reason.message
+        : 'Unable to load investments. Please try again.';
   }
 
-  const productSummaries = buildInvestmentProductSummaries(investments);
+  if (summaryResult.status === 'fulfilled') {
+    productSummaries = summaryResult.value;
+  } else if (investments.length > 0) {
+    productSummaries = buildInvestmentProductSummaries(investments);
+  }
 
   return (
     <InvestmentsView

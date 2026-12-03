@@ -49,7 +49,7 @@ function InvestmentDetailSheet({ investment: selected, onOpenChange }: Investmen
       />
 
       <DetailSheetBody>
-        <DetailAmount label="Amount requested" amount={investment.amount} />
+        <DetailAmount label="Subscription amount" amount={investment.amount} />
 
         <DetailCard>
           <DetailRow label="Customer" value={investment.customerName} />
@@ -75,7 +75,7 @@ function InvestmentDetailSheet({ investment: selected, onOpenChange }: Investmen
         {schedule.length > 0 && (
           <section className="flex flex-col gap-3">
             <h3 className="font-body text-xs leading-[150%] font-bold uppercase tracking-wide text-neutral-400">
-              Repayment schedule
+              Payout schedule
             </h3>
             <ul className="flex flex-col">
               {schedule.map((installment) => (
@@ -97,7 +97,11 @@ function InvestmentDetailSheet({ investment: selected, onOpenChange }: Investmen
                   <span className="font-body text-sm leading-[150%] text-ink-strong">{installment.date}</span>
                   <span className="flex-1" />
                   <span className="font-body text-sm leading-[150%] text-neutral-400">
-                    {installment.paid ? 'Paid' : 'Upcoming'}
+                    {installment.paid
+                      ? 'Paid'
+                      : investment.status === 'ended'
+                        ? 'Cancelled'
+                        : 'Upcoming'}
                   </span>
                   <span className="font-body text-sm leading-[150%] font-bold text-ink-strong">
                     {formatNaira(installment.amount)}

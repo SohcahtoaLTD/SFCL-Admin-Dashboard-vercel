@@ -12,6 +12,7 @@ import { authenticatedServerFetch } from '@/lib/server/auth-session';
 import {
   DEFAULT_TRANSACTIONS_PER_PAGE,
   buildTransactionQueryString,
+  parseTransactionsReportResponse,
   parseTransactionsResponse,
 } from '../mappers';
 import { summarizeTransactions, type TransactionSummary } from '../utils';
@@ -316,31 +317,39 @@ export async function getTransactions(params: TransactionListParams = {}): Promi
   };
 }
 
-const SUMMARY_PAGE_SIZE = 100;
+const ISO_DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * Computes the overview card totals from the full list of transactions.
- * Fetches all pages when the live API is paginated across multiple pages.
+ * Fetches overview card totals from `GET /api/user/admin/reports/transactions`.
+ * Optionally accepts inclusive Lagos `from` and `to` (`YYYY-MM-DD`) dates.
  */
-export async function getTransactionsSummary(): Promise<TransactionSummary> {
+export async function getTransactionsSummary(params: {
+  from?: string;
+  to?: string;
+} = {}): Promise<TransactionSummary> {
   if (!isLiveTransactionsApi()) {
     return summarizeTransactions(ALL_DEMO_TRANSACTIONS);
   }
 
-  const firstPage = await getTransactions({ page: 1, per_page: SUMMARY_PAGE_SIZE });
-  const allTransactions = [...firstPage.data];
+  const searchParams = new URLSearchParams();
+  if (params.from && ISO_DATE_ONLY.test(params.from)) searchParams.set('from', params.from);
+  if (params.to && ISO_DATE_ONLY.test(params.to)) searchParams.set('to', params.to);
+  const query = searchParams.toString();
+  const path = query
+    ? `/api/user/admin/reports/transactions?${query}`
+    : '/api/user/admin/reports/transactions';
 
-  if (firstPage.meta.last_page > 1) {
-    const perPage = firstPage.meta.per_page || SUMMARY_PAGE_SIZE;
-    const remainingPages = Array.from(
-      { length: firstPage.meta.last_page - 1 },
-      (_, index) => getTransactions({ page: index + 2, per_page: perPage }),
-    );
-    const results = await Promise.all(remainingPages);
-    for (const pageResult of results) {
-      allTransactions.push(...pageResult.data);
-    }
+  const response = await authenticatedServerFetch(path);
+  if (!response.ok) {
+    throw new Error('Unable to load transactions summary. Please try again.');
   }
 
-  return summarizeTransactions(allTransactions);
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error('Unable to load transactions summary. Please try again.');
+  }
+
+  return parseTransactionsReportResponse(payload);
 }

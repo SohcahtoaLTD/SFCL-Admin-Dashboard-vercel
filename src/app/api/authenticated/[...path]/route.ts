@@ -28,6 +28,26 @@ const ADMIN_SUPPORT_REQUEST_DETAIL_PATTERN = new RegExp(
   `^/api/user/admin/support-requests/${UUID_SEGMENT}$`,
   'i',
 );
+const ADMIN_READ_ONLY_REPORT_ENDPOINTS = new Set([
+  '/api/user/admin/reports/loans',
+  '/api/user/admin/reports/customers',
+]);
+const ADMIN_CUSTOMER_TAB_PATTERN = new RegExp(
+  `^/api/user/admin/customers/${UUID_SEGMENT}/(transactions|investments|loans|status-history)$`,
+  'i',
+);
+const ADMIN_CUSTOMER_STATUS_PATTERN = new RegExp(
+  `^/api/user/admin/customers/${UUID_SEGMENT}/status$`,
+  'i',
+);
+const ADMIN_CUSTOMER_FREEZE_PATTERN = new RegExp(
+  `^/api/user/admin/customers/${UUID_SEGMENT}/freeze$`,
+  'i',
+);
+const ADMIN_CUSTOMER_UNFREEZE_PATTERN = new RegExp(
+  `^/api/user/admin/customers/${UUID_SEGMENT}/unfreeze$`,
+  'i',
+);
 const LOAN_DETAIL_ENDPOINT_PATTERN = new RegExp(`^/api/loans/${UUID_SEGMENT}$`, 'i');
 const LOAN_STATUS_ENDPOINT_PATTERN = new RegExp(`^/api/loans/${UUID_SEGMENT}/status$`, 'i');
 const LOAN_STATEMENT_REQUESTS_PATTERN = new RegExp(
@@ -53,6 +73,11 @@ function isAllowedEndpoint(endpoint: string, method: string): boolean {
   if ((method === 'GET' || method === 'PATCH') && ADMIN_SUPPORT_REQUEST_DETAIL_PATTERN.test(endpoint)) {
     return true;
   }
+  if (method === 'GET' && ADMIN_READ_ONLY_REPORT_ENDPOINTS.has(endpoint)) return true;
+  if (method === 'GET' && ADMIN_CUSTOMER_TAB_PATTERN.test(endpoint)) return true;
+  if (method === 'PATCH' && ADMIN_CUSTOMER_STATUS_PATTERN.test(endpoint)) return true;
+  if (method === 'POST' && ADMIN_CUSTOMER_FREEZE_PATTERN.test(endpoint)) return true;
+  if (method === 'POST' && ADMIN_CUSTOMER_UNFREEZE_PATTERN.test(endpoint)) return true;
   if (method === 'GET' && LOAN_DETAIL_ENDPOINT_PATTERN.test(endpoint)) return true;
   if (method === 'GET' && LOAN_STATEMENT_REQUESTS_PATTERN.test(endpoint)) return true;
   if ((method === 'GET' || method === 'POST') && LOAN_ISSUED_DOCUMENTS_PATTERN.test(endpoint)) {
