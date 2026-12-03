@@ -387,7 +387,31 @@ describe('users mappers', () => {
     });
   });
 
-  it('parses frozen_by_customer and frozen_at on customer detail and unfreeze responses', () => {
+  it('parses action, actor_type, reason_code, freeze fields, and freeze/unfreeze responses', () => {
+    const history = parseCustomerStatusHistoryResponse({
+      success: true,
+      data: [
+        {
+          id: 'h-freeze',
+          action: 'FREEZE',
+          actor_type: 'ADMIN',
+          reason_code: 'SUSPECTED_FRAUD',
+          from_status: 'ACTIVE',
+          to_status: 'ACTIVE',
+          reason: 'Customer called from registered number; ticket #1234',
+          changed_by: 'admin-1',
+          changed_by_email: 'admin@sfcl.com',
+          created_at: '2026-12-02T10:00:00.000Z',
+        },
+      ],
+    });
+    expect(history[0]).toMatchObject({
+      action: 'FREEZE',
+      actorType: 'ADMIN',
+      reasonCode: 'SUSPECTED_FRAUD',
+      changedBy: 'admin@sfcl.com',
+    });
+
     const profile = parseCustomerDetailResponse({
       success: true,
       data: {
@@ -396,28 +420,37 @@ describe('users mappers', () => {
           first_name: 'Kemi',
           last_name: 'Alabi',
           email: 'kemi@example.com',
-          account_status: 'BLOCKED',
-          frozen_by_customer: true,
+          account_status: 'ACTIVE',
+          is_frozen: true,
+          frozen_by_customer: false,
           frozen_at: '2026-12-01T09:14:22.000Z',
+          frozen_by: 'admin@sfcl.com',
+          frozen_reason: 'Customer called from registered number; ticket #1234',
         },
       },
     });
-    expect(profile.user.frozenByCustomer).toBe(true);
+    expect(profile.user.isFrozen).toBe(true);
+    expect(profile.user.frozenByCustomer).toBe(false);
     expect(profile.user.frozenAt).toBe('2026-12-01T09:14:22.000Z');
+    expect(profile.user.frozenBy).toBe('admin@sfcl.com');
+    expect(profile.user.frozenReason).toBe(
+      'Customer called from registered number; ticket #1234',
+    );
 
     const unfrozen = parseUnfreezeCustomerResponse({
       id: 'row-1',
       user_id: 'cust-frozen',
-      from_status: 'BLOCKED',
-      to_status: 'INACTIVE',
+      action: 'UNFREEZE',
+      actor_type: 'ADMIN',
       reason: 'Called the customer; phone recovered and identity confirmed',
       changed_by: 'super-admin-1',
       changed_by_email: 'super@sfcl.com',
       created_at: '2026-12-02T11:00:00.000Z',
     });
     expect(unfrozen).toMatchObject({
-      fromStatus: 'BLOCKED',
-      toStatus: 'INACTIVE',
+      action: 'UNFREEZE',
+      actorType: 'ADMIN',
+      toStatus: null,
       changedByEmail: 'super@sfcl.com',
     });
   });

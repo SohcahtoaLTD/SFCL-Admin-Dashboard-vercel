@@ -2,12 +2,17 @@ import type {
   AdminStaffDto,
   AdminUser,
   CustomerAccountDto,
+  CustomerFreezeReasonCode,
   CustomerListParams,
   CustomerOverviewSummary,
   CustomerPaginationMetaDto,
   CustomerProfile,
+  CustomerRestrictionAction,
+  CustomerRestrictionActorType,
+  CustomerRestrictionEventResult,
   CustomerStatusHistoryItem,
   CustomerTabPage,
+  FreezeCustomerResult,
   PaginatedCustomers,
   UnfreezeCustomerResult,
   UserStatus,
@@ -294,8 +299,14 @@ export function parseCustomerDetailResponse(payload: unknown): CustomerProfile {
       role: 'customer',
       status,
       rawStatus,
+      isFrozen:
+        typeof profile.is_frozen === 'boolean'
+          ? profile.is_frozen
+          : profile.frozen_by_customer === true,
       frozenByCustomer: profile.frozen_by_customer === true,
       frozenAt: readStr(profile, 'frozen_at') || null,
+      frozenBy: readStr(profile, 'frozen_by') || null,
+      frozenReason: readStr(profile, 'frozen_reason') || null,
       tier: formatKycTier(profile.kyc_level, profile.kyc_level_name),
       walletBalance: null,
       joinedDate: readStr(profile, 'created_at'),
@@ -503,6 +514,39 @@ export function parseCustomerLoansTabResponse(
   return parseCustomerTabEnvelope(payload, (item) => mapCustomerLoanItem(item, customer));
 }
 
+function parseRestrictionAction(value: string): CustomerRestrictionAction | null {
+  const normalized = value.trim().toUpperCase();
+  if (
+    normalized === 'FREEZE' ||
+    normalized === 'UNFREEZE' ||
+    normalized === 'BLOCK' ||
+    normalized === 'UNBLOCK'
+  ) {
+    return normalized;
+  }
+  return null;
+}
+
+function parseRestrictionActorType(value: string): CustomerRestrictionActorType | null {
+  const normalized = value.trim().toUpperCase();
+  if (normalized === 'CUSTOMER' || normalized === 'ADMIN' || normalized === 'SYSTEM') {
+    return normalized;
+  }
+  return null;
+}
+
+function parseFreezeReasonCode(value: string): CustomerFreezeReasonCode | null {
+  const normalized = value.trim().toUpperCase();
+  if (
+    normalized === 'LOST_DEVICE' ||
+    normalized === 'SUSPECTED_FRAUD' ||
+    normalized === 'OTHER'
+  ) {
+    return normalized;
+  }
+  return null;
+}
+
 /** Parses `GET /api/user/admin/customers/:id/status-history`. */
 export function parseCustomerStatusHistoryResponse(payload: unknown): CustomerStatusHistoryItem[] {
   if (!isRecord(payload)) return [];
@@ -517,6 +561,9 @@ export function parseCustomerStatusHistoryResponse(payload: unknown): CustomerSt
 
   return rawList.filter(isRecord).map((item, idx) => ({
     id: readStr(item, 'id', `status-${idx}`),
+    action: parseRestrictionAction(readStr(item, 'action')),
+    actorType: parseRestrictionActorType(readStr(item, 'actor_type')),
+    reasonCode: parseFreezeReasonCode(readStr(item, 'reason_code')),
     oldStatus: readStr(item, 'old_status') || readStr(item, 'from_status', '—'),
     newStatus: readStr(item, 'new_status') || readStr(item, 'to_status', '—'),
     reason: readStr(item, 'reason', '—'),
@@ -525,21 +572,42 @@ export function parseCustomerStatusHistoryResponse(payload: unknown): CustomerSt
   }));
 }
 
-/** Parses `POST /api/user/admin/customers/:id/unfreeze` response (the new status-history row). */
-export function parseUnfreezeCustomerResponse(payload: unknown): UnfreezeCustomerResult | null {
+function parseRestrictionEventResponse(payload: unknown): CustomerRestrictionEventResult | null {
   if (!isRecord(payload)) return null;
   const data = unwrapDataEnvelope(payload);
-  const toStatus = readStr(data, 'to_status') || readStr(data, 'new_status');
-  if (!toStatus) return null;
+  const id = readStr(data, 'id');
+  const action = parseRestrictionAction(readStr(data, 'action'));
+  const toStatusRaw = readStr(data, 'to_status') || readStr(data, 'new_status');
+  const fromStatusRaw = readStr(data, 'from_status') || readStr(data, 'old_status');
+  const createdAt = readStr(data, 'created_at');
+  const frozenAt = readStr(data, 'frozen_at') || createdAt || null;
+
+  if (!id && !action && !toStatusRaw && !createdAt && typeof data.frozen !== 'boolean') {
+    return null;
+  }
 
   return {
-    id: readStr(data, 'id'),
+    id,
     userId: readStr(data, 'user_id'),
-    fromStatus: readStr(data, 'from_status') || readStr(data, 'old_status', 'BLOCKED'),
-    toStatus: toStatus.toUpperCase(),
+    action,
+    actorType: parseRestrictionActorType(readStr(data, 'actor_type')),
+    reasonCode: parseFreezeReasonCode(readStr(data, 'reason_code')),
+    fromStatus: fromStatusRaw ? fromStatusRaw.toUpperCase() : null,
+    toStatus: toStatusRaw ? toStatusRaw.toUpperCase() : null,
     reason: readStr(data, 'reason'),
     changedBy: readStr(data, 'changed_by'),
     changedByEmail: readStr(data, 'changed_by_email') || null,
-    createdAt: readStr(data, 'created_at'),
+    createdAt,
+    frozenAt,
   };
+}
+
+/** Parses `POST /api/user/admin/customers/:id/freeze` response. */
+export function parseFreezeCustomerResponse(payload: unknown): FreezeCustomerResult | null {
+  return parseRestrictionEventResponse(payload);
+}
+
+/** Parses `POST /api/user/admin/customers/:id/unfreeze` response. */
+export function parseUnfreezeCustomerResponse(payload: unknown): UnfreezeCustomerResult | null {
+  return parseRestrictionEventResponse(payload);
 }

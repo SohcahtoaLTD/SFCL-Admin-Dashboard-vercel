@@ -1,11 +1,21 @@
 'use client';
 
 import { useId, useRef, type FormEvent } from 'react';
-import { Unlock, UserRemove, UserTick } from 'iconsax-reactjs';
+import { Lock, Unlock, UserRemove, UserTick } from 'iconsax-reactjs';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
+import type { CustomerFreezeReasonCode } from '../types/user';
+
+export const FREEZE_REASON_CODE_OPTIONS: {
+  value: CustomerFreezeReasonCode;
+  label: string;
+}[] = [
+  { value: 'SUSPECTED_FRAUD', label: 'Suspected fraud' },
+  { value: 'LOST_DEVICE', label: 'Lost or stolen device' },
+  { value: 'OTHER', label: 'Other' },
+];
 
 interface CustomerStatusModalProps {
   open: boolean;
@@ -18,8 +28,13 @@ interface CustomerStatusModalProps {
   onConfirm: () => void;
 }
 
+interface FreezeCustomerModalProps extends CustomerStatusModalProps {
+  reasonCode: CustomerFreezeReasonCode;
+  onReasonCodeChange: (value: CustomerFreezeReasonCode) => void;
+}
+
 interface StatusModalConfig {
-  mode: 'deactivate' | 'activate' | 'unfreeze';
+  mode: 'deactivate' | 'activate' | 'freeze' | 'unfreeze';
   title: string;
   description: string;
   placeholder: string;
@@ -34,11 +49,18 @@ function CustomerStatusConfirmationDialog({
   onOpenChange,
   reason,
   onReasonChange,
+  reasonCode,
+  onReasonCodeChange,
   error,
   submitting,
   onConfirm,
   config,
-}: Omit<CustomerStatusModalProps, 'customerName'> & { config: StatusModalConfig }) {
+}: Omit<CustomerStatusModalProps, 'customerName'> & {
+  reasonCode?: CustomerFreezeReasonCode;
+  onReasonCodeChange?: (value: CustomerFreezeReasonCode) => void;
+  config: StatusModalConfig;
+}) {
+  const reasonCodeId = useId();
   const reasonId = useId();
   const errorId = useId();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -68,6 +90,8 @@ function CustomerStatusConfirmationDialog({
         >
           {config.mode === 'deactivate' ? (
             <UserRemove size={24} variant="Linear" aria-hidden="true" color="#DC2626" />
+          ) : config.mode === 'freeze' ? (
+            <Lock size={24} variant="Linear" aria-hidden="true" color="#DC2626" />
           ) : config.mode === 'unfreeze' ? (
             <Unlock size={24} variant="Linear" aria-hidden="true" color="#DD4F05" />
           ) : (
@@ -81,6 +105,31 @@ function CustomerStatusConfirmationDialog({
           {config.description}
         </DialogDescription>
         <form onSubmit={handleSubmit} noValidate className="mt-5">
+          {config.mode === 'freeze' && reasonCode && onReasonCodeChange && (
+            <div className="mb-3.5 flex flex-col gap-1.5 text-left">
+              <Label
+                htmlFor={reasonCodeId}
+                className="font-body text-xs font-semibold text-ink-strong"
+              >
+                Reason category
+              </Label>
+              <select
+                id={reasonCodeId}
+                value={reasonCode}
+                disabled={submitting}
+                onChange={(event) =>
+                  onReasonCodeChange(event.target.value as CustomerFreezeReasonCode)
+                }
+                className="h-11 w-full rounded-xl border border-neutral-50 bg-base-white px-3.5 font-body text-sm text-ink-strong focus-visible:outline-2 focus-visible:outline-primary-500 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {FREEZE_REASON_CODE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="flex flex-col gap-1.5 text-left">
             <Label htmlFor={reasonId} className="font-body text-xs font-semibold text-ink-strong">
               Reason <span className="font-normal text-neutral-400">(10–1000 characters)</span>
@@ -169,6 +218,31 @@ export function ActivateCustomerModal({ customerName, ...props }: CustomerStatus
   );
 }
 
+export function FreezeCustomerModal({
+  customerName,
+  reasonCode,
+  onReasonCodeChange,
+  ...props
+}: FreezeCustomerModalProps) {
+  return (
+    <CustomerStatusConfirmationDialog
+      {...props}
+      reasonCode={reasonCode}
+      onReasonCodeChange={onReasonCodeChange}
+      config={{
+        mode: 'freeze',
+        title: 'Freeze customer?',
+        description: `This will pause transfers, withdrawals, and new applications for ${customerName}, and sign them out on all devices. They can still sign in to view their account.`,
+        placeholder: 'e.g. Customer called from registered number; ticket #1234',
+        confirmLabel: 'Freeze customer',
+        submittingLabel: 'Freezing…',
+        buttonVariant: 'destructive',
+        iconWrapperClassName: 'bg-error-50 text-error-600',
+      }}
+    />
+  );
+}
+
 export function UnfreezeCustomerModal({ customerName, ...props }: CustomerStatusModalProps) {
   return (
     <CustomerStatusConfirmationDialog
@@ -176,7 +250,7 @@ export function UnfreezeCustomerModal({ customerName, ...props }: CustomerStatus
       config={{
         mode: 'unfreeze',
         title: 'Unfreeze customer?',
-        description: `This will lift ${customerName}'s emergency freeze and email them so they can sign in again.`,
+        description: `This will lift ${customerName}'s account freeze so transfers, withdrawals, and new applications are available again. Their account status will not change.`,
         placeholder: 'e.g. Called the customer; phone recovered and identity confirmed',
         confirmLabel: 'Unfreeze customer',
         submittingLabel: 'Unfreezing…',

@@ -47,7 +47,10 @@ import {
 } from '@/features/transactions';
 import type {
   CustomerActivityUnavailable,
+  CustomerFreezeReasonCode,
   CustomerProfile,
+  CustomerRestrictionAction,
+  CustomerRestrictionActorType,
   CustomerStatusHistoryItem,
   CustomerTabPage,
 } from '../types/user';
@@ -60,6 +63,7 @@ import {
   fetchCustomerLoansTabClient,
   fetchCustomerStatusHistoryClient,
   fetchCustomerTransactionsTabClient,
+  freezeCustomerClient,
   unfreezeCustomerClient,
   updateCustomerStatusClient,
 } from '../actions/users.client';
@@ -67,6 +71,7 @@ import { formatJoinedDate } from '../utils';
 import {
   ActivateCustomerModal,
   DeactivateCustomerModal,
+  FreezeCustomerModal,
   UnfreezeCustomerModal,
 } from './CustomerStatusConfirmModal';
 
@@ -82,6 +87,25 @@ const USER_STATUS_LABEL: Record<CustomerProfile['user']['status'], string> = {
   active: 'Active',
   pending: 'Incomplete',
   suspended: 'Inactive',
+};
+
+const RESTRICTION_ACTION_LABEL: Record<CustomerRestrictionAction, string> = {
+  FREEZE: 'Frozen',
+  UNFREEZE: 'Unfrozen',
+  BLOCK: 'Blocked',
+  UNBLOCK: 'Unblocked',
+};
+
+const RESTRICTION_ACTOR_LABEL: Record<CustomerRestrictionActorType, string> = {
+  CUSTOMER: 'Customer',
+  ADMIN: 'Admin',
+  SYSTEM: 'System',
+};
+
+const FREEZE_REASON_CODE_LABEL: Record<CustomerFreezeReasonCode, string> = {
+  LOST_DEVICE: 'Lost or stolen device',
+  SUSPECTED_FRAUD: 'Suspected fraud',
+  OTHER: 'Other',
 };
 
 const TRANSACTION_STATUS_TONE: Record<TransactionStatus, StatusTone> = {
@@ -280,6 +304,7 @@ interface CustomerDetailViewProps {
     lease: CustomerTabPage<Loan>;
   };
   canChangeStatus?: boolean;
+  canFreeze?: boolean;
   isSuperAdmin?: boolean;
   initialStatusHistory?: CustomerStatusHistoryItem[];
 }
@@ -293,15 +318,19 @@ const ALL_AVAILABLE: CustomerActivityUnavailable = {
 function OverflowMenu({
   isSuspended,
   canToggleStatus,
+  canFreeze,
   canUnfreeze,
   onToggleStatus,
+  onFreeze,
   onUnfreeze,
   onViewHistory,
 }: {
   isSuspended: boolean;
   canToggleStatus: boolean;
+  canFreeze: boolean;
   canUnfreeze: boolean;
   onToggleStatus: () => void;
+  onFreeze: () => void;
   onUnfreeze: () => void;
   onViewHistory: () => void;
 }) {
@@ -328,6 +357,19 @@ function OverflowMenu({
           role="menu"
           className="absolute top-full right-0 z-20 mt-2 w-52 rounded-xl border border-neutral-25 bg-cream p-1.5 shadow-md"
         >
+          {canFreeze && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onFreeze();
+              }}
+              className="w-full rounded-lg px-3 py-2 text-left font-body text-sm font-semibold text-error-600 transition-colors hover:bg-neutral-25"
+            >
+              Freeze customer
+            </button>
+          )}
           {canUnfreeze && (
             <button
               type="button"
@@ -383,6 +425,7 @@ function CustomerDetailView({
   leaseLoans: initialLeaseLoans,
   initialTabPages,
   canChangeStatus = false,
+  canFreeze = false,
   isSuperAdmin = false,
   initialStatusHistory = [],
 }: CustomerDetailViewProps) {
@@ -453,7 +496,10 @@ function CustomerDetailView({
 
   const [deactivateDialogOpen, setDeactivateDialogOpen] = useState(false);
   const [activateDialogOpen, setActivateDialogOpen] = useState(false);
+  const [freezeDialogOpen, setFreezeDialogOpen] = useState(false);
   const [unfreezeDialogOpen, setUnfreezeDialogOpen] = useState(false);
+  const [freezeReasonCode, setFreezeReasonCode] =
+    useState<CustomerFreezeReasonCode>('SUSPECTED_FRAUD');
   const [statusReason, setStatusReason] = useState('');
   const [statusSubmitting, setStatusSubmitting] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
@@ -466,14 +512,15 @@ function CustomerDetailView({
 
   const isSuspended = user.status === 'suspended';
   const rawStatus = user.rawStatus?.toUpperCase() ?? '';
-  const isFrozenByCustomer = rawStatus === 'BLOCKED' && Boolean(user.frozenByCustomer);
+  const isFrozen =
+    typeof user.isFrozen === 'boolean' ? user.isFrozen : Boolean(user.frozenByCustomer);
   const canToggleThisCustomer =
     canChangeStatus &&
-    !isFrozenByCustomer &&
     rawStatus !== 'INACTIVE' &&
     rawStatus !== 'BANNED' &&
     user.status !== 'pending';
-  const canUnfreezeThisCustomer = isSuperAdmin && isFrozenByCustomer;
+  const canFreezeThisCustomer = canFreeze && !isFrozen;
+  const canUnfreezeThisCustomer = isSuperAdmin && isFrozen;
 
   const transactions = fullTabItems.transactions ?? transactionsPage.items;
   const investments = fullTabItems.investments ?? investmentsPage.items;
@@ -563,6 +610,46 @@ function CustomerDetailView({
     }
   }
 
+  async function handleConfirmFreeze() {
+    const trimmed = statusReason.trim();
+    if (trimmed.length < 10 || trimmed.length > 1000) {
+      setStatusError('Reason must be between 10 and 1000 characters.');
+      return;
+    }
+    setStatusSubmitting(true);
+    setStatusError(null);
+    try {
+      const result = await freezeCustomerClient(user.id, {
+        reason_code: freezeReasonCode,
+        reason: trimmed,
+      });
+      updateUser((prev) => ({
+        ...prev,
+        isFrozen: true,
+        frozenAt: result?.frozenAt ?? result?.createdAt ?? new Date().toISOString(),
+        frozenBy: result?.changedByEmail ?? result?.changedBy ?? prev.frozenBy ?? null,
+        frozenReason: trimmed,
+      }));
+      setFreezeDialogOpen(false);
+      setStatusReason('');
+      setFreezeReasonCode('SUSPECTED_FRAUD');
+      toast.success('Customer account frozen');
+      fetchCustomerStatusHistoryClient(user.id)
+        .then(setStatusHistory)
+        .catch(() => {});
+      router.refresh();
+    } catch (error) {
+      setStatusError(
+        error instanceof Error ? error.message : 'Unable to freeze customer account.',
+      );
+      if (error instanceof CustomerStatusActionError && error.status === 409) {
+        router.refresh();
+      }
+    } finally {
+      setStatusSubmitting(false);
+    }
+  }
+
   async function handleConfirmUnfreeze() {
     const trimmed = statusReason.trim();
     if (trimmed.length < 10 || trimmed.length > 1000) {
@@ -572,15 +659,14 @@ function CustomerDetailView({
     setStatusSubmitting(true);
     setStatusError(null);
     try {
-      const result = await unfreezeCustomerClient(user.id, { reason: trimmed });
-      const nextRawStatus = result?.toStatus?.toUpperCase() || 'ACTIVE';
-      const nextUiStatus = nextRawStatus === 'INACTIVE' ? 'pending' : 'active';
+      await unfreezeCustomerClient(user.id, { reason: trimmed });
       updateUser((prev) => ({
         ...prev,
-        status: nextUiStatus,
-        rawStatus: nextRawStatus,
+        isFrozen: false,
         frozenByCustomer: false,
         frozenAt: null,
+        frozenBy: null,
+        frozenReason: null,
       }));
       setUnfreezeDialogOpen(false);
       setStatusReason('');
@@ -913,19 +999,18 @@ function CustomerDetailView({
                 <h1 className="truncate font-display text-xl font-extrabold text-ink-strong">
                   {user.name}
                 </h1>
-                {isFrozenByCustomer ? (
+                <StatusBadge tone={USER_STATUS_TONE[user.status]}>
+                  {USER_STATUS_LABEL[user.status]}
+                </StatusBadge>
+                {isFrozen && (
                   <>
-                    <StatusBadge tone="error">Frozen by customer</StatusBadge>
+                    <StatusBadge tone="error">Frozen</StatusBadge>
                     {user.frozenAt && (
                       <span className="font-body text-xs font-medium text-neutral-400">
                         Frozen {formatDateTime(user.frozenAt)}
                       </span>
                     )}
                   </>
-                ) : (
-                  <StatusBadge tone={USER_STATUS_TONE[user.status]}>
-                    {USER_STATUS_LABEL[user.status]}
-                  </StatusBadge>
                 )}
               </div>
               <p className="mt-0.5 truncate font-body text-[13px] text-neutral-300">
@@ -951,6 +1036,7 @@ function CustomerDetailView({
             <OverflowMenu
               isSuspended={isSuspended}
               canToggleStatus={canToggleThisCustomer}
+              canFreeze={canFreezeThisCustomer}
               canUnfreeze={canUnfreezeThisCustomer}
               onToggleStatus={() => {
                 setStatusReason('');
@@ -960,6 +1046,12 @@ function CustomerDetailView({
                 } else {
                   setDeactivateDialogOpen(true);
                 }
+              }}
+              onFreeze={() => {
+                setFreezeReasonCode('SUSPECTED_FRAUD');
+                setStatusReason('');
+                setStatusError(null);
+                setFreezeDialogOpen(true);
               }}
               onUnfreeze={() => {
                 setStatusReason('');
@@ -1308,6 +1400,22 @@ function CustomerDetailView({
         onConfirm={() => handleConfirmStatusChange('ACTIVATE')}
       />
 
+      <FreezeCustomerModal
+        open={freezeDialogOpen}
+        onOpenChange={setFreezeDialogOpen}
+        customerName={user.name}
+        reasonCode={freezeReasonCode}
+        onReasonCodeChange={setFreezeReasonCode}
+        reason={statusReason}
+        onReasonChange={(value) => {
+          setStatusReason(value);
+          if (statusError) setStatusError(null);
+        }}
+        error={statusError}
+        submitting={statusSubmitting}
+        onConfirm={handleConfirmFreeze}
+      />
+
       <UnfreezeCustomerModal
         open={unfreezeDialogOpen}
         onOpenChange={setUnfreezeDialogOpen}
@@ -1327,7 +1435,7 @@ function CustomerDetailView({
           <DialogHeader>
             <DialogTitle>Customer status history</DialogTitle>
             <DialogDescription>
-              Audit log of account activations, deactivations, and self-service emergency freezes.
+              Audit log of account freezes, unfreezes, blocks, and unblocks.
             </DialogDescription>
           </DialogHeader>
           <div className="max-h-[360px] overflow-y-auto py-2">
@@ -1341,25 +1449,45 @@ function CustomerDetailView({
               </p>
             ) : (
               <ul className="flex flex-col gap-3">
-                {statusHistory.map((item) => (
-                  <li
-                    key={item.id}
-                    className="rounded-lg border border-neutral-25 bg-cream-dark p-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-body text-xs font-bold text-ink-strong">
-                        {item.oldStatus} → {item.newStatus}
-                      </span>
-                      <span className="font-body text-[11px] text-neutral-300">
-                        {item.changedAt ? formatDateTime(item.changedAt) : '—'}
-                      </span>
-                    </div>
-                    <p className="mt-1 font-body text-xs text-ink-strong">{item.reason}</p>
-                    <p className="mt-1 font-body text-[11px] text-neutral-300">
-                      Changed by: {item.changedBy}
-                    </p>
-                  </li>
-                ))}
+                {statusHistory.map((item) => {
+                  const actionLabel = item.action
+                    ? RESTRICTION_ACTION_LABEL[item.action]
+                    : `${item.oldStatus} → ${item.newStatus}`;
+                  const actorLabel = item.actorType
+                    ? RESTRICTION_ACTOR_LABEL[item.actorType]
+                    : null;
+                  const reasonCodeLabel = item.reasonCode
+                    ? FREEZE_REASON_CODE_LABEL[item.reasonCode]
+                    : null;
+
+                  return (
+                    <li
+                      key={item.id}
+                      className="rounded-lg border border-neutral-25 bg-cream-dark p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-body text-xs font-bold text-ink-strong">
+                            {actionLabel}
+                          </span>
+                          {reasonCodeLabel && (
+                            <span className="font-body text-[11px] font-medium text-neutral-400">
+                              · {reasonCodeLabel}
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-body text-[11px] text-neutral-300">
+                          {item.changedAt ? formatDateTime(item.changedAt) : '—'}
+                        </span>
+                      </div>
+                      <p className="mt-1 font-body text-xs text-ink-strong">{item.reason}</p>
+                      <p className="mt-1 font-body text-[11px] text-neutral-300">
+                        Changed by: {item.changedBy}
+                        {actorLabel ? ` (${actorLabel})` : ''}
+                      </p>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>

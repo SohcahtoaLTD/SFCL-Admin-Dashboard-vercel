@@ -64,10 +64,35 @@ describe('authenticated API proxy allowlist', () => {
         )
       ).status,
     ).toBe(200);
-    expect(authenticatedServerFetch).toHaveBeenCalledTimes(7);
+    expect(
+      (
+        await call(
+          POST,
+          'POST',
+          `/api/user/admin/customers/${CUSTOMER_ID}/freeze`,
+          JSON.stringify({
+            reason_code: 'SUSPECTED_FRAUD',
+            reason: 'Customer called from registered number; ticket #1234',
+          }),
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await call(
+          POST,
+          'POST',
+          `/api/user/admin/customers/${CUSTOMER_ID}/unfreeze`,
+          JSON.stringify({ reason: 'Called the customer and confirmed identity' }),
+        )
+      ).status,
+    ).toBe(200);
+    expect(authenticatedServerFetch).toHaveBeenCalledTimes(9);
 
     expect((await call(POST, 'POST', '/api/user/admin/reports/customers', '{}')).status).toBe(404);
     expect((await call(GET, 'GET', `/api/user/admin/customers/${CUSTOMER_ID}/status`)).status).toBe(404);
+    expect((await call(GET, 'GET', `/api/user/admin/customers/${CUSTOMER_ID}/freeze`)).status).toBe(404);
+    expect((await call(GET, 'GET', `/api/user/admin/customers/${CUSTOMER_ID}/unfreeze`)).status).toBe(404);
   });
 
   it('refuses addresses no screen calls from the browser', async () => {

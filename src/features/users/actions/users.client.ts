@@ -14,14 +14,17 @@ import {
   parseCustomerStatusHistoryResponse,
   parseCustomerTransactionsTabResponse,
   parseCustomersResponse,
+  parseFreezeCustomerResponse,
   parseUnfreezeCustomerResponse,
 } from '../mappers';
 import type {
   AdminUser,
+  CustomerFreezeReasonCode,
   CustomerListParams,
   CustomerOverviewSummary,
   CustomerStatusHistoryItem,
   CustomerTabPage,
+  FreezeCustomerResult,
   PaginatedCustomers,
   UnfreezeCustomerResult,
 } from '../types/user';
@@ -249,34 +252,47 @@ export async function fetchAllCustomerLoansTabClient(
 
 export class CustomerStatusActionError extends Error {
   readonly status: number;
+  readonly code?: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = 'CustomerStatusActionError';
     this.status = status;
+    this.code = code;
   }
 }
 
-async function extractBackendErrorMessage(response: Response): Promise<string> {
+async function extractBackendError(
+  response: Response,
+): Promise<{ message: string; code?: string }> {
   try {
     const errPayload = (await response.json()) as {
       message?: unknown;
-      error?: { message?: unknown } | string;
+      code?: unknown;
+      error?: { message?: unknown; code?: unknown } | string;
     };
+    const errorObj =
+      typeof errPayload?.error === 'object' && errPayload.error !== null
+        ? errPayload.error
+        : undefined;
+    const rawCode = errorObj?.code ?? errPayload?.code;
+    const code = typeof rawCode === 'string' && rawCode.trim() ? rawCode.trim() : undefined;
+
     const raw =
       errPayload?.message ??
-      (typeof errPayload?.error === 'string'
-        ? errPayload.error
-        : errPayload?.error?.message);
-    if (typeof raw === 'string' && raw.trim()) return raw.trim();
+      (typeof errPayload?.error === 'string' ? errPayload.error : errorObj?.message);
+    if (typeof raw === 'string' && raw.trim()) return { message: raw.trim(), code };
     if (Array.isArray(raw)) {
-      const first = raw.find((item): item is string => typeof item === 'string' && item.trim().length > 0);
-      if (first) return first.trim();
+      const first = raw.find(
+        (item): item is string => typeof item === 'string' && item.trim().length > 0,
+      );
+      if (first) return { message: first.trim(), code };
     }
+    return { message: '', code };
   } catch {
     // ignore parse errors
   }
-  return '';
+  return { message: '' };
 }
 
 export async function updateCustomerStatusClient(
@@ -298,23 +314,78 @@ export async function updateCustomerStatusClient(
 
   if (!response.ok) {
     if (response.status === 401) notifyAuthenticationFailure();
-    const message = await extractBackendErrorMessage(response);
+    const { message, code } = await extractBackendError(response);
     if (response.status === 403) {
       throw new CustomerStatusActionError(
         message || 'You do not have permission to change customer status.',
         response.status,
+        code,
       );
     }
     if (response.status === 409) {
       throw new CustomerStatusActionError(
         message || 'This customer status cannot be changed right now.',
         response.status,
+        code,
       );
     }
     throw new CustomerStatusActionError(
       message || 'Unable to update customer status. Please try again.',
       response.status,
+      code,
     );
+  }
+}
+
+export async function freezeCustomerClient(
+  customerId: string,
+  body: { reason_code: CustomerFreezeReasonCode; reason: string },
+): Promise<FreezeCustomerResult | null> {
+  const response = await fetch(
+    `/api/authenticated/api/user/admin/customers/${encodeURIComponent(customerId)}/freeze`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+    },
+  );
+
+  if (!response.ok) {
+    if (response.status === 401) notifyAuthenticationFailure();
+    const { message, code } = await extractBackendError(response);
+    if (response.status === 403) {
+      throw new CustomerStatusActionError(
+        message || 'Only an admin or super admin can freeze an account.',
+        response.status,
+        code,
+      );
+    }
+    if (response.status === 404) {
+      throw new CustomerStatusActionError(message || 'Customer not found.', response.status, code);
+    }
+    if (response.status === 409) {
+      throw new CustomerStatusActionError(
+        message || 'This account is already frozen. Refreshing customer details.',
+        response.status,
+        code,
+      );
+    }
+    throw new CustomerStatusActionError(
+      message || 'Unable to freeze customer account. Please try again.',
+      response.status,
+      code,
+    );
+  }
+
+  try {
+    const payload: unknown = await response.json();
+    return parseFreezeCustomerResponse(payload);
+  } catch {
+    return null;
   }
 }
 
@@ -337,25 +408,28 @@ export async function unfreezeCustomerClient(
 
   if (!response.ok) {
     if (response.status === 401) notifyAuthenticationFailure();
-    const message = await extractBackendErrorMessage(response);
+    const { message, code } = await extractBackendError(response);
     if (response.status === 403) {
       throw new CustomerStatusActionError(
         message || 'Only a super admin can unfreeze an account.',
         response.status,
+        code,
       );
     }
     if (response.status === 404) {
-      throw new CustomerStatusActionError(message || 'Customer not found.', response.status);
+      throw new CustomerStatusActionError(message || 'Customer not found.', response.status, code);
     }
     if (response.status === 409) {
       throw new CustomerStatusActionError(
         message || 'This account is no longer frozen. Refreshing customer details.',
         response.status,
+        code,
       );
     }
     throw new CustomerStatusActionError(
       message || 'Unable to unfreeze customer account. Please try again.',
       response.status,
+      code,
     );
   }
 

@@ -40,6 +40,10 @@ const ADMIN_CUSTOMER_STATUS_PATTERN = new RegExp(
   `^/api/user/admin/customers/${UUID_SEGMENT}/status$`,
   'i',
 );
+const ADMIN_CUSTOMER_FREEZE_PATTERN = new RegExp(
+  `^/api/user/admin/customers/${UUID_SEGMENT}/freeze$`,
+  'i',
+);
 const ADMIN_CUSTOMER_UNFREEZE_PATTERN = new RegExp(
   `^/api/user/admin/customers/${UUID_SEGMENT}/unfreeze$`,
   'i',
@@ -72,6 +76,7 @@ function isAllowedEndpoint(endpoint: string, method: string): boolean {
   if (method === 'GET' && ADMIN_READ_ONLY_REPORT_ENDPOINTS.has(endpoint)) return true;
   if (method === 'GET' && ADMIN_CUSTOMER_TAB_PATTERN.test(endpoint)) return true;
   if (method === 'PATCH' && ADMIN_CUSTOMER_STATUS_PATTERN.test(endpoint)) return true;
+  if (method === 'POST' && ADMIN_CUSTOMER_FREEZE_PATTERN.test(endpoint)) return true;
   if (method === 'POST' && ADMIN_CUSTOMER_UNFREEZE_PATTERN.test(endpoint)) return true;
   if (method === 'GET' && LOAN_DETAIL_ENDPOINT_PATTERN.test(endpoint)) return true;
   if (method === 'GET' && LOAN_STATEMENT_REQUESTS_PATTERN.test(endpoint)) return true;

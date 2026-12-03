@@ -476,6 +476,11 @@ export function isSuperAdmin(profile: Pick<ServerUserProfile, 'userType'>): bool
   return profile.userType.toUpperCase() === 'SUPER_ADMIN';
 }
 
+export function canFreezeCustomer(profile: Pick<ServerUserProfile, 'userType'>): boolean {
+  const userType = profile.userType.toUpperCase();
+  return userType === 'ADMIN' || userType === 'SUPER_ADMIN';
+}
+
 export function canChangeCustomerStatus(
   profile: Pick<ServerUserProfile, 'userType' | 'permissions'>,
 ): boolean {

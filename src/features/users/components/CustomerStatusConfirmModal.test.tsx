@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ActivateCustomerModal,
   DeactivateCustomerModal,
+  FreezeCustomerModal,
   UnfreezeCustomerModal,
 } from './CustomerStatusConfirmModal';
 
@@ -153,13 +154,44 @@ describe('CustomerStatusConfirmModal', () => {
     expect(screen.getByRole('heading', { name: 'Unfreeze customer?' })).toBeTruthy();
     expect(
       screen.getByText(
-        "This will lift EMILOLA MOLAJOYE's emergency freeze and email them so they can sign in again.",
+        "This will lift EMILOLA MOLAJOYE's account freeze so transfers, withdrawals, and new applications are available again. Their account status will not change.",
       ),
     ).toBeTruthy();
 
     const confirmButton = screen.getByRole('button', { name: 'Unfreeze customer' });
     expect(confirmButton.getAttribute('data-variant')).toBe('primary');
 
+    fireEvent.click(confirmButton);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders FreezeCustomerModal with reason category picker and destructive button', () => {
+    const onConfirm = vi.fn();
+    const onReasonCodeChange = vi.fn();
+
+    render(
+      <FreezeCustomerModal
+        open
+        onOpenChange={vi.fn()}
+        customerName="EMILOLA MOLAJOYE"
+        reasonCode="SUSPECTED_FRAUD"
+        onReasonCodeChange={onReasonCodeChange}
+        reason="Customer called from registered number; ticket #1234"
+        onReasonChange={vi.fn()}
+        error={null}
+        submitting={false}
+        onConfirm={onConfirm}
+      />,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Freeze customer?' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Reason category/i), {
+      target: { value: 'LOST_DEVICE' },
+    });
+    expect(onReasonCodeChange).toHaveBeenCalledWith('LOST_DEVICE');
+
+    const confirmButton = screen.getByRole('button', { name: 'Freeze customer' });
+    expect(confirmButton.getAttribute('data-variant')).toBe('destructive');
     fireEvent.click(confirmButton);
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });

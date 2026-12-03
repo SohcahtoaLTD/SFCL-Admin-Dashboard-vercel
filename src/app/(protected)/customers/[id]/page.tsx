@@ -13,6 +13,7 @@ import {
 } from '@/features/users/server';
 import {
   canChangeCustomerStatus,
+  canFreezeCustomer,
   getCurrentUserProfile,
   isSuperAdmin,
 } from '@/lib/server/auth-session';
@@ -65,6 +66,7 @@ async function CustomerDetailContent({ params }: { params: Promise<{ id: string 
         lease: leasePage,
       }}
       canChangeStatus={canChangeCustomerStatus(adminProfile)}
+      canFreeze={canFreezeCustomer(adminProfile)}
       isSuperAdmin={isSuperAdmin(adminProfile)}
       initialStatusHistory={statusHistory}
     />
