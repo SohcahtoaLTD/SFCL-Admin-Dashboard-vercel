@@ -1,8 +1,10 @@
 'use client';
 
 import { useState } from 'react';
+import { useReportingYear } from '@/hooks/useReportingYear';
+import { matchesDateRangeFilter } from '@/lib/filters';
 import { cn } from '@/lib/utils';
-import { EmptyState } from '@/components/ui/empty-state';
+import { EmptyState, EmptyStateIllustration } from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { Pagination } from '@/components/ui/pagination';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -51,6 +53,8 @@ function SupportRequestsView({
   initialData: PaginatedSupportRequests;
   initialError?: string | null;
 }) {
+  const { startDate: yearStartDate, endDate: yearEndDate, hasProvider: hasYearProvider } =
+    useReportingYear();
   const [data, setData] = useState<PaginatedSupportRequests>(initialData);
   const [status, setStatus] = useState<SupportRequestStatus | 'all'>('all');
   const [category, setCategory] = useState<SupportRequestCategory | 'all'>('all');
@@ -97,17 +101,27 @@ function SupportRequestsView({
     }));
   }
 
-  const rangeStart = data.total === 0 ? 0 : (data.page - 1) * data.perPage + 1;
-  const rangeEnd = Math.min(data.page * data.perPage, data.total);
+  const visibleItems = hasYearProvider
+    ? data.items.filter((item) =>
+        matchesDateRangeFilter(item.createdAt, {
+          dateRange: 'custom',
+          dateFrom: yearStartDate,
+          dateTo: yearEndDate,
+        }),
+      )
+    : data.items;
+
+  const rangeStart = visibleItems.length === 0 ? 0 : (data.page - 1) * data.perPage + 1;
+  const rangeEnd = Math.min(data.page * data.perPage, visibleItems.length);
 
   return (
     <div className="flex flex-col gap-6 px-4 py-4 sm:px-6 lg:px-8 lg:py-5">
-      <div className="overflow-hidden rounded-[20px] border border-neutral-25 bg-cream">
+      <div className="overflow-hidden rounded-xl border border-neutral-25 bg-cream">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-25 p-5">
           <div>
-            <h1 className="font-display text-xl font-extrabold text-ink-strong">
+            <h2 className="font-display text-xl font-extrabold text-ink-strong">
               Support requests
-            </h1>
+            </h2>
             <p className="mt-0.5 font-body text-xs text-neutral-300">
               Customer issues raised from the mobile app and transaction reports.
             </p>
@@ -157,40 +171,41 @@ function SupportRequestsView({
             description={error}
             className="min-h-[260px]"
           />
-        ) : data.items.length === 0 ? (
+        ) : visibleItems.length === 0 ? (
           <EmptyState
+            illustration={<EmptyStateIllustration variant="transactions" />}
             heading="No support requests found"
             description="No customer support requests match the current filters."
             className="min-h-[260px]"
           />
         ) : (
           <>
-            <div className="overflow-x-auto">
+            <div className="max-h-[420px] w-full overflow-auto overscroll-x-contain pr-2 pb-3 scrollbar-thin">
               <table className="w-full min-w-[720px] border-collapse">
                 <thead>
                   <tr className="border-b border-neutral-25 text-left">
-                    <th className="px-4 py-3 font-body text-[13px] font-bold uppercase tracking-wide text-[#9E9791]">
+                    <th className="px-4 py-3 font-body text-[13px] font-bold uppercase tracking-wide text-neutral-300">
                       Reference
                     </th>
-                    <th className="px-4 py-3 font-body text-[13px] font-bold uppercase tracking-wide text-[#9E9791]">
+                    <th className="px-4 py-3 font-body text-[13px] font-bold uppercase tracking-wide text-neutral-300">
                       Customer
                     </th>
-                    <th className="px-4 py-3 font-body text-[13px] font-bold uppercase tracking-wide text-[#9E9791]">
+                    <th className="px-4 py-3 font-body text-[13px] font-bold uppercase tracking-wide text-neutral-300">
                       Category
                     </th>
-                    <th className="px-4 py-3 font-body text-[13px] font-bold uppercase tracking-wide text-[#9E9791]">
+                    <th className="px-4 py-3 font-body text-[13px] font-bold uppercase tracking-wide text-neutral-300">
                       Subject
                     </th>
-                    <th className="px-4 py-3 font-body text-[13px] font-bold uppercase tracking-wide text-[#9E9791]">
+                    <th className="px-4 py-3 font-body text-[13px] font-bold uppercase tracking-wide text-neutral-300">
                       Status
                     </th>
-                    <th className="px-4 py-3 font-body text-[13px] font-bold uppercase tracking-wide text-[#9E9791]">
+                    <th className="px-4 py-3 font-body text-[13px] font-bold uppercase tracking-wide text-neutral-300">
                       Updated
                     </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {data.items.map((item) => (
+                  {visibleItems.map((item) => (
                     <tr
                       key={item.id}
                       onClick={() => setSelected(item)}
@@ -234,8 +249,8 @@ function SupportRequestsView({
                 summary={
                   loading
                     ? 'Loading…'
-                    : data.total > 0
-                      ? `Showing ${rangeStart}–${rangeEnd} of ${data.total}`
+                    : visibleItems.length > 0
+                      ? `Showing ${rangeStart}–${rangeEnd} of ${visibleItems.length}`
                       : undefined
                 }
               />

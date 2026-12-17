@@ -1,11 +1,12 @@
 'use client';
 
-import { useId, useRef, type FormEvent } from 'react';
-import { Lock, Unlock, UserRemove, UserTick } from 'iconsax-reactjs';
+import { useId, useRef, useState, type FormEvent } from 'react';
+import { Unlock, UserRemove, UserTick } from 'iconsax-reactjs';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import type { CustomerFreezeReasonCode } from '../types/user';
 
 export const FREEZE_REASON_CODE_OPTIONS: {
@@ -16,6 +17,37 @@ export const FREEZE_REASON_CODE_OPTIONS: {
   { value: 'LOST_DEVICE', label: 'Lost or stolen device' },
   { value: 'OTHER', label: 'Other' },
 ];
+
+export interface FreezeReasonPreset {
+  id: string;
+  label: string;
+  reasonCode: CustomerFreezeReasonCode;
+}
+
+export const FREEZE_REASON_PRESETS: readonly FreezeReasonPreset[] = [
+  {
+    id: 'phone-request',
+    label: 'Customer asked us to by phone',
+    reasonCode: 'OTHER',
+  },
+  {
+    id: 'suspicious-activity',
+    label: 'Suspicious activity on the account',
+    reasonCode: 'SUSPECTED_FRAUD',
+  },
+  {
+    id: 'lost-phone',
+    label: 'Reported lost or stolen phone',
+    reasonCode: 'LOST_DEVICE',
+  },
+  {
+    id: 'fraud-team',
+    label: 'Fraud team request',
+    reasonCode: 'SUSPECTED_FRAUD',
+  },
+];
+
+const FREEZE_REASON_MAX_LENGTH = 500;
 
 interface CustomerStatusModalProps {
   open: boolean;
@@ -34,7 +66,7 @@ interface FreezeCustomerModalProps extends CustomerStatusModalProps {
 }
 
 interface StatusModalConfig {
-  mode: 'deactivate' | 'activate' | 'freeze' | 'unfreeze';
+  mode: 'deactivate' | 'activate' | 'unfreeze';
   title: string;
   description: string;
   placeholder: string;
@@ -49,18 +81,13 @@ function CustomerStatusConfirmationDialog({
   onOpenChange,
   reason,
   onReasonChange,
-  reasonCode,
-  onReasonCodeChange,
   error,
   submitting,
   onConfirm,
   config,
 }: Omit<CustomerStatusModalProps, 'customerName'> & {
-  reasonCode?: CustomerFreezeReasonCode;
-  onReasonCodeChange?: (value: CustomerFreezeReasonCode) => void;
   config: StatusModalConfig;
 }) {
-  const reasonCodeId = useId();
   const reasonId = useId();
   const errorId = useId();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -90,8 +117,6 @@ function CustomerStatusConfirmationDialog({
         >
           {config.mode === 'deactivate' ? (
             <UserRemove size={24} variant="Linear" aria-hidden="true" color="#DC2626" />
-          ) : config.mode === 'freeze' ? (
-            <Lock size={24} variant="Linear" aria-hidden="true" color="#DC2626" />
           ) : config.mode === 'unfreeze' ? (
             <Unlock size={24} variant="Linear" aria-hidden="true" color="#DD4F05" />
           ) : (
@@ -105,36 +130,11 @@ function CustomerStatusConfirmationDialog({
           {config.description}
         </DialogDescription>
         <form onSubmit={handleSubmit} noValidate className="mt-5">
-          {config.mode === 'freeze' && reasonCode && onReasonCodeChange && (
-            <div className="mb-3.5 flex flex-col gap-1.5 text-left">
-              <Label
-                htmlFor={reasonCodeId}
-                className="font-body text-xs font-semibold text-ink-strong"
-              >
-                Reason category
-              </Label>
-              <select
-                id={reasonCodeId}
-                value={reasonCode}
-                disabled={submitting}
-                onChange={(event) =>
-                  onReasonCodeChange(event.target.value as CustomerFreezeReasonCode)
-                }
-                className="h-11 w-full rounded-xl border border-neutral-50 bg-base-white px-3.5 font-body text-sm text-ink-strong focus-visible:outline-2 focus-visible:outline-primary-500 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {FREEZE_REASON_CODE_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
           <div className="flex flex-col gap-1.5 text-left">
             <Label htmlFor={reasonId} className="font-body text-xs font-semibold text-ink-strong">
               Reason <span className="font-normal text-neutral-400">(10–1000 characters)</span>
             </Label>
-            <textarea
+            <Textarea
               ref={textareaRef}
               id={reasonId}
               rows={3}
@@ -219,27 +219,162 @@ export function ActivateCustomerModal({ customerName, ...props }: CustomerStatus
 }
 
 export function FreezeCustomerModal({
+  open,
+  onOpenChange,
   customerName,
   reasonCode,
   onReasonCodeChange,
-  ...props
+  reason,
+  onReasonChange,
+  error,
+  submitting,
+  onConfirm,
 }: FreezeCustomerModalProps) {
+  const reasonId = useId();
+  const errorId = useId();
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
+
+  const activePresetId =
+    selectedPresetId ??
+    FREEZE_REASON_PRESETS.find((preset) => preset.reasonCode === reasonCode && reason === preset.label)
+      ?.id ??
+    null;
+
+  function handleSelectPreset(preset: FreezeReasonPreset) {
+    setSelectedPresetId(preset.id);
+    onReasonCodeChange(preset.reasonCode);
+    const matchesExistingPreset = FREEZE_REASON_PRESETS.some(
+      (item) => item.label === reason.trim(),
+    );
+    if (reason.trim() === '' || matchesExistingPreset) {
+      onReasonChange(preset.label);
+    }
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = reason.trim();
+    if (trimmed.length < 10 || trimmed.length > FREEZE_REASON_MAX_LENGTH) {
+      textareaRef.current?.focus();
+    }
+    onConfirm();
+  }
+
   return (
-    <CustomerStatusConfirmationDialog
-      {...props}
-      reasonCode={reasonCode}
-      onReasonCodeChange={onReasonCodeChange}
-      config={{
-        mode: 'freeze',
-        title: 'Freeze customer?',
-        description: `This will pause transfers, withdrawals, and new applications for ${customerName}, and sign them out on all devices. They can still sign in to view their account.`,
-        placeholder: 'e.g. Customer called from registered number; ticket #1234',
-        confirmLabel: 'Freeze customer',
-        submittingLabel: 'Freezing…',
-        buttonVariant: 'destructive',
-        iconWrapperClassName: 'bg-error-50 text-error-600',
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!submitting) {
+          if (!nextOpen) setSelectedPresetId(null);
+          onOpenChange(nextOpen);
+        }
       }}
-    />
+    >
+      <DialogContent
+        size="default"
+        showCloseButton={!submitting}
+        className="gap-5 overflow-y-auto bg-cream sm:max-w-[560px]"
+      >
+        <div className="pr-10">
+          <DialogTitle className="font-display text-xl leading-tight font-extrabold text-ink-strong sm:text-2xl">
+            Freeze {customerName}&apos;s account?
+          </DialogTitle>
+          <DialogDescription className="mt-1.5 font-body text-xs leading-relaxed text-neutral-400 sm:text-[13px]">
+            Stops money leaving the account and signs them out on all devices. They can still sign
+            in to view balances.
+          </DialogDescription>
+        </div>
+
+        <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
+          <fieldset className="flex flex-col gap-3">
+            <legend className="font-body text-sm font-bold text-ink-strong">
+              What&apos;s it about?
+            </legend>
+            <div className="flex flex-wrap gap-2.5">
+              {FREEZE_REASON_PRESETS.map((preset) => {
+                const isSelected = activePresetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    disabled={submitting}
+                    onClick={() => handleSelectPreset(preset)}
+                    className={cn(
+                      'cursor-pointer rounded-full border px-4 py-2 font-body text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500 disabled:cursor-not-allowed disabled:opacity-60 sm:text-[13px]',
+                      isSelected
+                        ? 'border-error-600 bg-error-50 text-error-700'
+                        : 'border-neutral-50 bg-base-white text-ink-strong hover:bg-neutral-25/60',
+                    )}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={reasonId} className="sr-only">
+              Reason for freezing account
+            </Label>
+            <Textarea
+              ref={textareaRef}
+              id={reasonId}
+              rows={5}
+              maxLength={FREEZE_REASON_MAX_LENGTH}
+              value={reason}
+              disabled={submitting}
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? errorId : undefined}
+              onChange={(event) =>
+                onReasonChange(event.target.value.slice(0, FREEZE_REASON_MAX_LENGTH))
+              }
+              placeholder="e.g. Account was traced with fraudulent activities"
+              className={cn(
+                'min-h-[132px] resize-none rounded-xl border bg-base-white px-4 py-3 font-body text-sm text-ink-strong placeholder:text-neutral-300 focus-visible:border-primary-500 focus-visible:ring-2 focus-visible:ring-primary-100 disabled:cursor-not-allowed disabled:opacity-60',
+                error ? 'border-error-500' : 'border-neutral-50',
+              )}
+            />
+            <div className="flex items-start justify-between gap-3">
+              {error ? (
+                <p id={errorId} role="alert" className="font-body text-xs font-medium text-error-600">
+                  {error}
+                </p>
+              ) : (
+                <span />
+              )}
+              <p className="shrink-0 font-body text-xs text-neutral-400 tabular-nums">
+                {reason.length}/{FREEZE_REASON_MAX_LENGTH}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[140px_1fr]">
+            <Button
+              type="button"
+              variant="white"
+              size="lg"
+              disabled={submitting}
+              onClick={() => onOpenChange(false)}
+              className="h-12 w-full rounded-full font-bold sm:text-[15px]"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="destructive"
+              size="lg"
+              loading={submitting}
+              className="h-12 w-full rounded-full font-bold sm:text-[15px]"
+            >
+              {submitting ? 'Freezing…' : 'Freeze account'}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

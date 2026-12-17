@@ -125,6 +125,9 @@ describe('LoanDetailSheet', () => {
     mockUseLoanDocuments();
     vi.mocked(loanDetailsHook.useLoanDetails).mockReturnValue({
       isLoading: false,
+      applicationDocuments: [],
+      documentLinksExpireAt: null,
+      refresh: vi.fn().mockResolvedValue(null),
       details: {
         kind: 'OTHER_INCOME',
         required: false,
@@ -153,6 +156,9 @@ describe('LoanDetailSheet', () => {
     mockUseLoanDocuments();
     vi.mocked(loanDetailsHook.useLoanDetails).mockReturnValue({
       isLoading: false,
+      applicationDocuments: [],
+      documentLinksExpireAt: null,
+      refresh: vi.fn().mockResolvedValue(null),
       details: {
         kind: 'BUSINESS',
         required: true,
@@ -190,6 +196,9 @@ describe('LoanDetailSheet', () => {
     mockUseLoanDocuments();
     vi.mocked(loanDetailsHook.useLoanDetails).mockReturnValue({
       isLoading: false,
+      applicationDocuments: [],
+      documentLinksExpireAt: null,
+      refresh: vi.fn().mockResolvedValue(null),
       details: {
         kind: 'EMPLOYMENT',
         required: true,
@@ -220,5 +229,48 @@ describe('LoanDetailSheet', () => {
     expect(screen.getByText('Acme Corp Ltd')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Other income' })).toBeTruthy();
     expect(screen.queryByText('Applicant type')).toBeNull();
+  });
+
+  it('renders submitted application documents from GET /api/loans/:id with View and Download actions', () => {
+    mockUseLoanDocuments();
+    vi.mocked(loanDetailsHook.useLoanDetails).mockReturnValue({
+      isLoading: false,
+      details: null,
+      documentLinksExpireAt: '2026-12-04T18:00:00.000Z',
+      refresh: vi.fn().mockResolvedValue(null),
+      applicationDocuments: [
+        {
+          id: 'app-doc-1',
+          documentName: 'Passport Photograph',
+          documentStatus: 'PENDING',
+          required: true,
+          fileName: 'passport-photograph.jpeg',
+          uploadedAt: '20 Nov 2026',
+          viewUrl: 'https://sfcl-loan-document-bucket.s3.eu-north-1.amazonaws.com/passport.jpeg',
+          downloadUrl:
+            'https://sfcl-loan-document-bucket.s3.eu-north-1.amazonaws.com/passport.jpeg?dl=1',
+        },
+        {
+          id: 'app-doc-2',
+          documentName: 'Utility Bill',
+          documentStatus: 'PENDING',
+          required: false,
+          fileName: null,
+          uploadedAt: null,
+          viewUrl: null,
+          downloadUrl: null,
+        },
+      ],
+    });
+
+    render(<LoanDetailSheet loan={SAMPLE_LOAN} onOpenChange={vi.fn()} isLiveApi />);
+
+    expect(screen.getByRole('heading', { name: 'Application documents' })).toBeTruthy();
+    expect(screen.getByText('1 of 2 submitted by the applicant.')).toBeTruthy();
+    expect(screen.getByText('Passport Photograph')).toBeTruthy();
+    expect(screen.getByText('passport-photograph.jpeg · 20 Nov 2026')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'View' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Download' })).toBeTruthy();
+    expect(screen.getByText('Utility Bill')).toBeTruthy();
   });
 });

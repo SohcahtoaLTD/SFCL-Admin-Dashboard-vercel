@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { ArrowLeft } from 'iconsax-reactjs';
 import { cn } from '@/lib/utils';
-import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 
 interface AuthCardProps {
@@ -19,23 +18,20 @@ interface AuthCardProps {
 /** Shared cream, centered card chrome for every admin auth screen. */
 function AuthCard({ title, description, onBack, backHref, onSubmit, children, className, contentGapClassName = 'mt-7.5' }: AuthCardProps) {
   const backButton = (onBack || backHref) && (
-    <Button
-      {...(backHref
-        ? { asChild: true }
-        : { type: 'button' as const, onClick: onBack })}
-      variant="outline"
-      size="icon"
-      aria-label="Go back"
-      className="mb-0 flex h-[44px] min-w-[44px] items-center justify-center gap-[12px] rounded-[296px] border-0 bg-glass-cream px-[2px] py-0 shadow-diffuse hover:bg-neutral-50"
-    >
-      {backHref ? (
-        <Link href={backHref}>
-          <ArrowLeft variant="Linear" className="size-6 text-ink-strong" aria-hidden="true" />
-        </Link>
-      ) : (
-        <ArrowLeft variant="Linear" className="size-6 text-ink-strong" aria-hidden="true" />
-      )}
-    </Button>
+    backHref ? (
+      <Link href={backHref} aria-label="Go back" className="back-button size-11 shrink-0">
+        <ArrowLeft size={24} variant="Linear" color="currentColor" aria-hidden="true" />
+      </Link>
+    ) : (
+      <button
+        type="button"
+        onClick={onBack}
+        aria-label="Go back"
+        className="back-button size-11 shrink-0 cursor-pointer"
+      >
+        <ArrowLeft size={24} variant="Linear" color="currentColor" aria-hidden="true" />
+      </button>
+    )
   );
 
   const body = (

@@ -17,7 +17,6 @@ import type {
 const BFF_SUPPORT_PATH = '/api/authenticated/api/user/admin/support-requests';
 
 function safeClientError(status: number, fallback: string): string {
-  if (status === 401) return 'Your session has expired. Please sign in again.';
   if (status === 403) return 'You do not have permission to access support requests.';
   return fallback;
 }

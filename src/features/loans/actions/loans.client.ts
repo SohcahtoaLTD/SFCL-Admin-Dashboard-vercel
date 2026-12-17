@@ -39,7 +39,6 @@ const BFF_DOCUMENTS_PRESIGN_PATH = '/api/authenticated/api/loans/documents/presi
 const BFF_DOCUMENTS_UPLOAD_PATH = '/api/authenticated/api/loans/documents/upload';
 
 function safeClientErrorMessage(status: number, resource: string): string {
-  if (status === 401) return 'Your session has expired. Please sign in again.';
   if (status === 403) return `You do not have permission to view ${resource}.`;
   return `Unable to load ${resource}. Please try again.`;
 }
@@ -162,7 +161,7 @@ export async function updateLoanStatusClient(
   if (!response.ok) {
     if (response.status === 401) {
       notifyAuthenticationFailure();
-      throw new Error('Your session has expired. Please sign in again.');
+      throw new Error('Unable to update loan status. Please try again.');
     }
     if (response.status === 403) {
       throw new Error(
@@ -229,7 +228,7 @@ async function fetchBffPost(
   if (!response.ok) {
     if (response.status === 401) {
       notifyAuthenticationFailure();
-      throw new Error('Your session has expired. Please sign in again.');
+      throw new Error(fallbackError);
     }
     throw new Error(await readErrorMessage(response, fallbackError));
   }
@@ -333,7 +332,7 @@ export async function uploadLoanDocumentClient(
   if (!response.ok) {
     if (response.status === 401) {
       notifyAuthenticationFailure();
-      throw new Error('Your session has expired. Please sign in again.');
+      throw new Error('Failed to upload the document file. Please try again.');
     }
     throw new Error(await readErrorMessage(response, 'Failed to upload the document file. Please try again.'));
   }

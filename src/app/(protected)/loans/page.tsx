@@ -4,6 +4,7 @@ import { connection } from 'next/server';
 import {
   DEFAULT_LOANS_PER_PAGE,
   LoansView,
+  type LoanStatusFilter,
   type LoanSummary,
   type PaginatedLoans,
 } from '@/features/loans';
@@ -47,10 +48,26 @@ const EMPTY_SUMMARY: LoanSummary = {
   categories: [],
 };
 
+function resolveInitialLoanStatus(raw?: string): LoanStatusFilter {
+  if (!raw) return 'all';
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'in-review' || normalized === 'under_review' || normalized === 'under-review') {
+    return 'UNDER_REVIEW';
+  }
+  if (normalized === 'withdrawn') return 'WITHDRAWN';
+  if (normalized === 'approved') return 'APPROVED';
+  if (normalized === 'active' || normalized === 'disbursed') return 'DISBURSED';
+  if (normalized === 'declined' || normalized === 'rejected') return 'REJECTED';
+  if (normalized === 'matured' || normalized === 'closed') return 'CLOSED';
+  return 'all';
+}
+
 async function LoansContent({
   initialViewMode,
+  initialStatus,
 }: {
   initialViewMode: 'applications' | 'statement-requests';
+  initialStatus: LoanStatusFilter;
 }) {
   await connection();
   const isLiveApi = isLiveLoansApi();
@@ -61,7 +78,11 @@ async function LoansContent({
   let initialError: string | null = null;
 
   const [loansResult, summaryResult] = await Promise.allSettled([
-    getLoans({ page: 1, per_page: DEFAULT_LOANS_PER_PAGE }),
+    getLoans({
+      page: 1,
+      per_page: DEFAULT_LOANS_PER_PAGE,
+      ...(initialStatus !== 'all' ? { status: initialStatus } : {}),
+    }),
     getLoansSummary(),
   ]);
 
@@ -80,12 +101,15 @@ async function LoansContent({
 
   return (
     <LoansView
+      key={`${initialViewMode}:${initialStatus}`}
       initialData={initialData}
       initialSummary={initialSummary}
+      hasInitialSummary={summaryResult.status === 'fulfilled'}
       initialError={initialError}
       mockLoans={mockLoans}
       isLiveApi={isLiveApi}
       initialViewMode={initialViewMode}
+      initialStatus={initialStatus}
     />
   );
 }
@@ -93,14 +117,15 @@ async function LoansContent({
 export default async function LoansPage({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string }>;
+  searchParams: Promise<{ view?: string; status?: string }>;
 }) {
-  const { view } = await searchParams;
+  const { view, status } = await searchParams;
   const initialViewMode = view === 'statement-requests' ? 'statement-requests' : 'applications';
+  const initialStatus = resolveInitialLoanStatus(status);
 
   return (
     <Suspense fallback={<LoansLoading />}>
-      <LoansContent initialViewMode={initialViewMode} />
+      <LoansContent initialViewMode={initialViewMode} initialStatus={initialStatus} />
     </Suspense>
   );
 }

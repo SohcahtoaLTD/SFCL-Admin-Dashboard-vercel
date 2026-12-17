@@ -1,9 +1,21 @@
 import { Suspense } from 'react';
+import { getOpenAccountClosures } from '@/features/account-closures/server';
+import { getPendingAuditHolds } from '@/features/audit-trail/server';
+import { getPendingKycCorrections } from '@/features/users/server';
+import {
+  canAccessAuditTrail,
+  canApproveAccountClosure,
+  canApproveAuditHold,
+  canApproveKycCorrection,
+  canReviewAccountClosure,
+  getCurrentUserProfile,
+} from '@/lib/server/auth-session';
 import { getDashboardData } from '../server';
 import { formatDashboardCompactNaira } from '../utils';
 import { DashboardStatsSkeleton, StatCard } from './StatCard';
 import { NeedsAttentionPanel, NeedsAttentionPanelSkeleton } from './NeedsAttentionPanel';
-import { TransactionVolumeChart, TransactionVolumeChartSkeleton } from './TransactionVolumeChart';
+import { LazyTransactionVolumeChart } from './LazyTransactionVolumeChart';
+import { TransactionVolumeChartSkeleton } from './TransactionVolumeChartSkeleton';
 import { RecentActivityPanel, RecentActivityPanelSkeleton } from './RecentActivityPanel';
 
 function formatCount(value: number | null): string {
@@ -51,12 +63,54 @@ async function DashboardStatsSection() {
 
 async function TransactionVolumeSection() {
   const { volumeByPeriod } = await getDashboardData();
-  return <TransactionVolumeChart dataByPeriod={volumeByPeriod} />;
+  return <LazyTransactionVolumeChart dataByPeriod={volumeByPeriod} />;
 }
 
 async function NeedsAttentionSection() {
-  const { needsAttention } = await getDashboardData();
-  return <NeedsAttentionPanel counts={needsAttention} />;
+  // Needs no permission check, so it must not wait for the profile.
+  const pendingCorrectionsRequest = getPendingKycCorrections().catch(() => []);
+  const adminProfile = await getCurrentUserProfile();
+  const hasResolvedProfile = adminProfile.userType.length > 0;
+  const showLegalHolds = hasResolvedProfile ? canAccessAuditTrail(adminProfile) : true;
+  const canReviewClosure = canReviewAccountClosure(adminProfile);
+  const canApproveClosure = canApproveAccountClosure(adminProfile);
+
+  const [{ needsAttention }, pendingCorrections, pendingLegalHolds, openClosures] =
+    await Promise.all([
+      getDashboardData(),
+      pendingCorrectionsRequest,
+      showLegalHolds ? getPendingAuditHolds() : Promise.resolve([]),
+      canReviewClosure || canApproveClosure
+        ? getOpenAccountClosures()
+        : Promise.resolve({ records: [], customers: {}, unavailable: false }),
+    ]);
+
+  return (
+    <NeedsAttentionPanel
+      counts={{
+        ...needsAttention,
+        kycCorrectionsPending: pendingCorrections.length,
+        legalHoldsPending: pendingLegalHolds.length,
+        accountClosuresOpen: openClosures.unavailable ? null : openClosures.records.length,
+        // Only the dashboard endpoint is trusted for these. A missing count shows 0.
+        loanWithdrawalRequests: needsAttention.loanWithdrawalRequests ?? 0,
+        frozenAccounts: needsAttention.frozenAccounts ?? 0,
+        openSupportRequests: needsAttention.openSupportRequests ?? 0,
+        failedTransactions: needsAttention.failedTransactions ?? 0,
+      }}
+      initialKycCorrections={pendingCorrections}
+      initialLegalHolds={pendingLegalHolds}
+      currentStaffId={adminProfile.staffId}
+      currentStaffEmail={adminProfile.email}
+      canApproveKycCorrection={canApproveKycCorrection(adminProfile)}
+      canApproveAuditHold={canApproveAuditHold(adminProfile)}
+      showLegalHolds={showLegalHolds}
+      initialAccountClosures={openClosures.records}
+      accountClosureCustomers={openClosures.customers}
+      canReviewAccountClosure={canReviewClosure}
+      canApproveAccountClosure={canApproveClosure}
+    />
+  );
 }
 
 function DashboardView() {

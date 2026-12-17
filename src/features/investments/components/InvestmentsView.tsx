@@ -7,7 +7,11 @@ import { Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { AvatarInitials } from '@/components/ui/avatar-initials';
 import { CategoryTabs } from '@/components/ui/category-tabs';
-import { EmptyState, emptyStateActionVariants } from '@/components/ui/empty-state';
+import {
+  EmptyState,
+  EmptyStateIllustration,
+  emptyStateActionVariants,
+} from '@/components/ui/empty-state';
 import { ErrorState } from '@/components/ui/error-state';
 import { Pagination } from '@/components/ui/pagination';
 import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
@@ -156,6 +160,15 @@ function InvestmentsView({
     filters.accruedInterest !== '';
   const isUnfilteredEmpty = !initialError && visibleRows.length === 0 && !hasActiveFilters;
 
+  const availableProducts = Array.from(
+    new Set(
+      [
+        ...productSummaries.map((summary) => summary.product),
+        ...investments.map((inv) => inv.product),
+      ].filter((name) => Boolean(name && name !== '—')),
+    ),
+  );
+
   const displayedSummaries =
     productSummaries.length > 0 ? productSummaries : EMPTY_INVESTMENT_PRODUCT_SUMMARIES;
 
@@ -193,7 +206,7 @@ function InvestmentsView({
           <CategoryTabs label="Investment product" tabs={productTabs} value={product} onChange={setProduct} />
         )}
         {!isUnfilteredEmpty && (
-          <div className="flex flex-col gap-3 border-b border-neutral-25 px-5 py-4 md:flex-row md:items-center md:justify-between">
+          <div className="flex flex-col gap-3 border-b border-neutral-25 px-5 py-4 xl:flex-row xl:items-center xl:justify-between">
             <div role="group" aria-label="Investment status" className="flex flex-wrap gap-2.5">
               {STATUS_OPTIONS.map((option) => (
                 <button
@@ -202,7 +215,7 @@ function InvestmentsView({
                   onClick={() => setStatusBucket(option.value)}
                   aria-pressed={statusBucket === option.value}
                   className={cn(
-                    'h-[30px] shrink-0 rounded-[999px] border px-5 py-1 font-body text-[11px] font-bold leading-[140%]',
+                    'h-[30px] shrink-0 rounded-[999px] border px-4 py-1 font-body text-[11px] font-bold leading-[140%]',
                     statusBucket === option.value
                       ? 'border-ink-strong bg-ink-strong text-base-white'
                       : 'border-[#E0DDD9] bg-white text-ink-strong hover:bg-white',
@@ -212,8 +225,8 @@ function InvestmentsView({
                 </button>
               ))}
             </div>
-            <div className="flex flex-wrap gap-2">
-              <label className="flex h-10 w-full min-w-0 sm:w-[20rem] sm:flex-1 items-center gap-[10px] rounded-full border border-neutral-25 bg-white px-3.5 focus-within:outline-3 focus-within:outline-primary-200">
+            <div className="flex flex-wrap items-center gap-2 xl:shrink-0 xl:flex-nowrap">
+              <label className="flex h-10 w-full min-w-0 items-center gap-[10px] rounded-full border border-neutral-25 bg-white px-3.5 focus-within:outline-3 focus-within:outline-primary-200 sm:w-56 xl:w-60">
                 <span className="sr-only">Search investments</span>
                 <Search size={18} className="text-neutral-400" aria-hidden="true" />
                 <input
@@ -226,6 +239,7 @@ function InvestmentsView({
               </label>
               <InvestmentsFilterPanel
                 filters={{ ...filters, product }}
+                products={availableProducts}
                 onApply={(next) => {
                   setProduct(next.product);
                   setFilters(next);
@@ -255,6 +269,7 @@ function InvestmentsView({
         ) : visibleRows.length === 0 ? (
           hasActiveFilters ? (
             <EmptyState
+              illustration={<EmptyStateIllustration variant="search" />}
               heading="No matching investments"
               description="Try adjusting your search or clearing your active filters."
               actions={
@@ -275,6 +290,7 @@ function InvestmentsView({
             />
           ) : (
             <EmptyState
+              illustration={<EmptyStateIllustration variant="investments" />}
               heading="No investments yet"
               description="Customer investment subscriptions will appear here."
               className="min-h-[360px] px-6 py-14"
@@ -282,7 +298,7 @@ function InvestmentsView({
           )
         ) : (
           <>
-            <div className="max-h-[420px] overflow-auto scrollbar-thin">
+            <div className="max-h-[420px] w-full overflow-auto overscroll-x-contain pr-2 pb-3 scrollbar-thin">
               <table className="w-full min-w-[1100px] table-fixed border-collapse">
                 <colgroup>
                   <col className="w-[26%]" />

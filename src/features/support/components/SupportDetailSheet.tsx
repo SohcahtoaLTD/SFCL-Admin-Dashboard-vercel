@@ -14,6 +14,7 @@ import {
   DetailSheetHeader,
   useRetainedValue,
 } from '@/components/ui/detail-sheet';
+import { ErrorState } from '@/components/ui/error-state';
 import { Label } from '@/components/ui/label';
 import { StatusBadge } from '@/components/ui/status-badge';
 import {
@@ -50,6 +51,9 @@ function SupportDetailSheet({
   onUpdated: (detail: SupportRequestDetail) => void;
 }) {
   const [detail, setDetail] = useState<SupportRequestDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [selectedAction, setSelectedAction] = useState<{
     requestId: string;
     action: SupportRequestAction;
@@ -62,26 +66,44 @@ function SupportDetailSheet({
 
   useEffect(() => {
     if (!requestId) return;
+    let cancelled = false;
     const controller = new AbortController();
 
-    fetchSupportRequestDetailClient(requestId, controller.signal)
+    void Promise.resolve()
+      .then(() => {
+        if (!cancelled) {
+          setDetailLoading(true);
+          setDetailError(null);
+        }
+        return fetchSupportRequestDetailClient(requestId, controller.signal);
+      })
       .then((loaded) => {
+        if (cancelled) return;
         setDetail(loaded);
+        setDetailError(null);
         setError(null);
       })
       .catch((err) => {
-        if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : 'Unable to load support request.');
+        if (cancelled) return;
+        setDetailError(
+          err instanceof Error ? err.message : 'Unable to load support request details.',
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setDetailLoading(false);
       });
 
-    return () => controller.abort();
-  }, [requestId]);
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [requestId, retryNonce]);
 
   const retainedRequest = useRetainedValue(request);
   const resolvedDetail =
     detail && retainedRequest && detail.id === retainedRequest.id ? detail : null;
   const active = resolvedDetail ?? retainedRequest;
-  const loading = Boolean(retainedRequest && !resolvedDetail && !error);
+  const loading = Boolean(retainedRequest && !resolvedDetail && (detailLoading || (!detailError && !error)));
   const defaultAction: SupportRequestAction =
     active?.status === 'resolved' ? 'REOPEN' : 'RESOLVE';
   const action =
@@ -179,9 +201,19 @@ function SupportDetailSheet({
               <h3 className="font-body text-xs leading-[150%] font-bold uppercase tracking-wide text-neutral-400">
                 Description
               </h3>
-              <p className="mt-2 whitespace-pre-wrap font-body text-sm leading-[150%] text-ink-strong">
-                {loading ? 'Loading…' : resolvedDetail?.description ?? '—'}
-              </p>
+              {detailError && !resolvedDetail ? (
+                <ErrorState
+                  size="sm"
+                  heading="Unable to load request details"
+                  description={detailError}
+                  onRetry={() => setRetryNonce((n) => n + 1)}
+                  className="px-2 py-4"
+                />
+              ) : (
+                <p className="mt-2 whitespace-pre-wrap font-body text-sm leading-[150%] text-ink-strong">
+                  {loading ? 'Loading…' : resolvedDetail?.description ?? '—'}
+                </p>
+              )}
               {resolvedDetail?.resolutionNote && (
                 <div className="mt-3.5 border-t border-neutral-25 pt-3.5">
                   <p className="font-body text-xs leading-[150%] font-bold uppercase tracking-wide text-success-700">

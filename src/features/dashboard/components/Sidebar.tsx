@@ -4,8 +4,15 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LogoutCurve } from 'iconsax-reactjs';
-import { LifeBuoy, XIcon } from 'lucide-react';
+import {
+  DocumentText,
+  KeySquare,
+  Lifebuoy,
+  LogoutCurve,
+  SecurityUser,
+  type Icon as IconsaxIcon,
+} from 'iconsax-reactjs';
+import { XIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -16,6 +23,7 @@ interface NavItem {
   label: string;
   href: string;
   iconSrc?: string;
+  icon?: IconsaxIcon;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -23,10 +31,38 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Customers', href: '/customers', iconSrc: '/users-sidebar.svg' },
   { label: 'Investments', href: '/investments', iconSrc: '/investments-sidebar.svg' },
   { label: 'Loans', href: '/loans', iconSrc: '/loans-sidebar.svg' },
-  { label: 'Support', href: '/support' },
+  { label: 'Support requests', href: '/support', icon: Lifebuoy },
 ];
 
-function NavLink({ label, href, iconSrc, onNavigate }: NavItem & { onNavigate?: () => void }) {
+const ADMIN_USERS_NAV_ITEM: NavItem = {
+  label: 'Admin users',
+  href: '/admin-users',
+  icon: SecurityUser,
+};
+
+const ROLES_NAV_ITEM: NavItem = {
+  label: 'Roles and permissions',
+  href: '/roles',
+  icon: KeySquare,
+};
+
+const AUDIT_NAV_ITEM: NavItem = {
+  label: 'Audit trail',
+  href: '/audit-trail',
+  icon: DocumentText,
+};
+
+/** Full-bleed row shared by the links and the Logout button. */
+const NAV_ROW_CLASS =
+  'group -mx-4.5 flex h-12 w-[calc(100%+36px)] shrink-0 items-center gap-3 px-4.5 font-body text-[15px] leading-[165%] font-medium transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary-500 motion-reduce:transition-none';
+
+function NavLink({
+  label,
+  href,
+  iconSrc,
+  icon: Icon,
+  onNavigate,
+}: NavItem & { onNavigate?: () => void }) {
   const pathname = usePathname();
   const active = pathname === href || pathname?.startsWith(`${href}/`);
 
@@ -36,10 +72,10 @@ function NavLink({ label, href, iconSrc, onNavigate }: NavItem & { onNavigate?: 
       onClick={onNavigate}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'group -mx-[18px] flex h-11 w-[calc(100%+36px)] items-center gap-3 px-4.5 font-body text-[15px] leading-[165%] font-medium transition-colors motion-reduce:transition-none',
+        NAV_ROW_CLASS,
         active
-          ? 'bg-base-white/5 text-neutral-25'
-          : 'text-neutral-400 hover:bg-base-white/5 hover:text-neutral-25',
+          ? 'bg-neutral-900 text-neutral-25'
+          : 'text-neutral-400 hover:bg-neutral-900 hover:text-neutral-25',
       )}
     >
       {iconSrc ? (
@@ -60,16 +96,17 @@ function NavLink({ label, href, iconSrc, onNavigate }: NavItem & { onNavigate?: 
             WebkitMaskSize: 'contain',
           }}
         />
-      ) : (
-        <LifeBuoy
+      ) : Icon ? (
+        <Icon
           aria-hidden="true"
           size={20}
+          variant="Linear"
           className={cn(
             'shrink-0 transition-colors duration-200',
             active ? 'text-neutral-25' : 'text-neutral-400 group-hover:text-neutral-25',
           )}
         />
-      )}
+      ) : null}
       {label}
       <span
         aria-hidden="true"
@@ -88,9 +125,10 @@ interface SidebarProps {
   onClose?: () => void;
   /** Element to hand focus back to when the drawer closes (the top bar's menu button). */
   returnFocusRef?: RefObject<HTMLElement | null>;
+  showAuditTrail?: boolean;
 }
 
-function Sidebar({ open = false, onClose, returnFocusRef }: SidebarProps) {
+function Sidebar({ open = false, onClose, returnFocusRef, showAuditTrail = true }: SidebarProps) {
   const router = useRouter();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutOpen, setLogoutOpen] = useState(false);
@@ -147,11 +185,8 @@ function Sidebar({ open = false, onClose, returnFocusRef }: SidebarProps) {
 
   return (
     <>
-    <button
-      type="button"
-      tabIndex={-1}
-      aria-hidden={!open}
-      aria-label="Close menu"
+    <div
+      aria-hidden="true"
       onClick={onClose}
       className={cn(
         'fixed inset-0 z-30 bg-black/40 transition-opacity duration-300 motion-reduce:transition-none lg:hidden',
@@ -161,22 +196,22 @@ function Sidebar({ open = false, onClose, returnFocusRef }: SidebarProps) {
     <aside
       className={cn(
         // Below lg: an off-canvas drawer (hidden + non-focusable until opened). lg+: the static column.
-        'fixed inset-y-0 left-0 z-40 flex h-dvh w-70 max-w-[85vw] shrink-0 flex-col overflow-hidden bg-ink-strong px-4.5 pb-5',
+        'fixed inset-y-0 left-0 z-40 flex h-dvh w-70 max-w-[85vw] shrink-0 flex-col overflow-x-hidden overflow-y-auto bg-ink-strong px-4.5 pb-3',
         'transition-[transform,visibility] duration-300 ease-out motion-reduce:transition-none',
-        'lg:static lg:z-auto lg:max-w-none lg:visible lg:translate-x-0',
+        'lg:static lg:z-auto lg:w-66.5 lg:max-w-none lg:visible lg:translate-x-0',
         open ? 'visible translate-x-0' : 'invisible -translate-x-full',
       )}
       aria-label="Admin dashboard sidebar"
     >
-      <div className="mb-20 flex h-[84px] shrink-0 items-center justify-between">
+      <div className="mb-16 flex h-21 shrink-0 items-center justify-between">
         <Image
-        src="/sohcahtoa-finance-logo-light.svg"
-        alt="SohCahToa Finance"
-        width={140}
-        height={51}
-        priority
-        className="h-10 w-auto"
-      />
+          src="/SohCahToa.svg"
+          alt="SohCahToa"
+          width={151}
+          height={33}
+          priority
+          className="h-auto w-37.75"
+        />
         <button
           ref={closeButtonRef}
           type="button"
@@ -187,16 +222,25 @@ function Sidebar({ open = false, onClose, returnFocusRef }: SidebarProps) {
           <XIcon size={20} aria-hidden="true" />
         </button>
       </div>
-      <nav className="mt-4 flex flex-col gap-7" aria-label="Primary">
+      <nav className="flex flex-col gap-2" aria-label="Primary">
         {NAV_ITEMS.map((item) => (
           <NavLink key={item.href} {...item} onNavigate={onClose} />
         ))}
       </nav>
-      <div className="mt-auto flex flex-col gap-1.5">
+      <div className="mt-auto flex flex-col pt-8">
+        <nav className="flex flex-col gap-2" aria-label="Administration">
+          <NavLink {...ADMIN_USERS_NAV_ITEM} onNavigate={onClose} />
+          <NavLink {...ROLES_NAV_ITEM} onNavigate={onClose} />
+          {showAuditTrail ? <NavLink {...AUDIT_NAV_ITEM} onNavigate={onClose} /> : null}
+        </nav>
+        <div aria-hidden="true" className="-mx-4.5 my-2.5 h-px shrink-0 bg-neutral-800" />
         <button
           type="button"
           onClick={() => setLogoutOpen(true)}
-          className="group -mx-[18px] flex h-11 w-[calc(100%+36px)] items-center gap-3 px-4.5 font-body text-[15px] leading-[165%] font-medium text-neutral-400 transition-colors motion-reduce:transition-none hover:bg-base-white/5 hover:text-neutral-25"
+          className={cn(
+            NAV_ROW_CLASS,
+            'cursor-pointer text-neutral-400 hover:bg-neutral-900 hover:text-neutral-25',
+          )}
         >
           <span
             aria-hidden="true"

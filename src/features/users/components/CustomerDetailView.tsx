@@ -1,11 +1,22 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import { ArrowLeft, MoreHorizontal, Search } from 'lucide-react';
+import { MoreHorizontal, Search } from 'lucide-react';
+import {
+  ArrowLeft,
+  Clock,
+  DocumentText,
+  Lock1,
+  Profile,
+  Unlock,
+  UserEdit,
+  UserRemove,
+  UserTick,
+} from 'iconsax-reactjs';
 import { collectionLimitMessage } from '@/lib/collect-pages';
 import { cn } from '@/lib/utils';
 import { AvatarInitials } from '@/components/ui/avatar-initials';
@@ -19,8 +30,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { DirectionBadge } from '@/components/ui/direction-badge';
-import { EmptyState, emptyStateActionVariants } from '@/components/ui/empty-state';
+import {
+  EmptyState,
+  EmptyStateIllustration,
+  emptyStateActionVariants,
+} from '@/components/ui/empty-state';
 import { FilterPanel, FilterTextField, FilterTriggerButton } from '@/components/ui/filter-panel';
 import { Pagination } from '@/components/ui/pagination';
 import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
@@ -48,32 +69,42 @@ import {
 import type {
   CustomerActivityUnavailable,
   CustomerFreezeReasonCode,
+  CustomerKycDocument,
   CustomerProfile,
   CustomerRestrictionAction,
   CustomerRestrictionActorType,
   CustomerStatusHistoryItem,
   CustomerTabPage,
+  EditCustomerDetailsInput,
+  KycCorrectionPayload,
+  KycCorrectionRecord,
 } from '../types/user';
 import {
   CustomerStatusActionError,
   fetchAllCustomerInvestmentsTabClient,
   fetchAllCustomerLoansTabClient,
   fetchAllCustomerTransactionsTabClient,
+  fetchCustomerDocumentsClient,
   fetchCustomerInvestmentsTabClient,
+  fetchCustomerKycCorrectionsClient,
   fetchCustomerLoansTabClient,
   fetchCustomerStatusHistoryClient,
   fetchCustomerTransactionsTabClient,
   freezeCustomerClient,
+  requestKycCorrectionClient,
   unfreezeCustomerClient,
   updateCustomerStatusClient,
 } from '../actions/users.client';
 import { formatJoinedDate } from '../utils';
+import { CustomerCorrectionHistoryTab } from './CustomerCorrectionHistoryTab';
 import {
   ActivateCustomerModal,
   DeactivateCustomerModal,
   FreezeCustomerModal,
   UnfreezeCustomerModal,
 } from './CustomerStatusConfirmModal';
+import { EditCustomerDetailsModal } from './EditCustomerDetailsModal';
+import { KycDocumentsModal } from './KycDocumentsModal';
 
 const PAGE_SIZE = 10;
 
@@ -232,13 +263,20 @@ function downloadCsv(filename: string, columns: string[], rows: (string | number
   URL.revokeObjectURL(url);
 }
 
-type Tab = 'transactions' | 'investments' | 'loans' | 'lease';
+type Tab = 'transactions' | 'investments' | 'loans' | 'lease' | 'corrections';
+
+function isTier1OrHigher(tier?: string | null): boolean {
+  if (!tier) return false;
+  const match = /\d+/.exec(tier);
+  return match ? Number(match[0]) >= 1 : false;
+}
 
 const TAB_ITEM_LABEL: Record<Tab, string> = {
   transactions: 'transactions',
   investments: 'investments',
   loans: 'loans',
   lease: 'lease agreements',
+  corrections: 'correction requests',
 };
 
 function CustomerTableEmptyState({
@@ -268,6 +306,19 @@ function CustomerTableEmptyState({
 
   return (
     <EmptyState
+      illustration={
+        <EmptyStateIllustration
+          variant={
+            hasSearch
+              ? 'search'
+              : itemLabel === 'investments'
+                ? 'investments'
+                : itemLabel === 'loans' || itemLabel === 'lease agreements'
+                  ? 'loans'
+                  : 'transactions'
+          }
+        />
+      }
       heading={hasSearch ? `No matching ${itemLabel}` : `No ${itemLabel} yet`}
       description={
         hasSearch
@@ -305,8 +356,17 @@ interface CustomerDetailViewProps {
   };
   canChangeStatus?: boolean;
   canFreeze?: boolean;
+  canRequestKycCorrection?: boolean;
+  canApproveKycCorrection?: boolean;
+  currentStaffId?: string;
+  currentStaffEmail?: string;
   isSuperAdmin?: boolean;
   initialStatusHistory?: CustomerStatusHistoryItem[];
+  initialKycCorrections?: KycCorrectionRecord[];
+  kycDocuments?: CustomerKycDocument[];
+  onSaveCustomerDetails?: (values: EditCustomerDetailsInput) => Promise<void> | void;
+  onDownloadKycDocument?: (document: CustomerKycDocument) => Promise<void> | void;
+  onDownloadAllKycDocuments?: (documents: CustomerKycDocument[]) => Promise<void> | void;
 }
 
 const ALL_AVAILABLE: CustomerActivityUnavailable = {
@@ -315,104 +375,199 @@ const ALL_AVAILABLE: CustomerActivityUnavailable = {
   loans: false,
 };
 
+function splitCustomerName(fullName: string): {
+  firstName: string;
+  lastName: string;
+  otherName: string;
+} {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return { firstName: '', lastName: '', otherName: '' };
+  if (parts.length === 1) return { firstName: parts[0], lastName: '', otherName: '' };
+  if (parts.length === 2) return { firstName: parts[0], lastName: parts[1], otherName: '' };
+  return {
+    firstName: parts[0],
+    otherName: parts.slice(1, -1).join(' '),
+    lastName: parts[parts.length - 1],
+  };
+}
+
 function OverflowMenu({
   isSuspended,
+  canEditDetails,
   canToggleStatus,
   canFreeze,
   canUnfreeze,
+  onEditDetails,
+  onViewKycDocuments,
   onToggleStatus,
   onFreeze,
   onUnfreeze,
   onViewHistory,
 }: {
   isSuspended: boolean;
+  canEditDetails: boolean;
   canToggleStatus: boolean;
   canFreeze: boolean;
   canUnfreeze: boolean;
+  onEditDetails: () => void;
+  onViewKycDocuments: () => void;
   onToggleStatus: () => void;
   onFreeze: () => void;
   onUnfreeze: () => void;
   onViewHistory: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
   return (
-    <div ref={ref} className="relative shrink-0">
-      <button
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        onBlur={(event) => {
-          if (!ref.current?.contains(event.relatedTarget as Node)) setOpen(false);
-        }}
-        className="grid size-9 shrink-0 place-items-center rounded-full border border-neutral-25 bg-base-white text-ink-strong transition-colors hover:bg-neutral-25"
-        aria-label="Customer actions"
-      >
-        <MoreHorizontal size={18} aria-hidden="true" />
-      </button>
-      {open && (
-        <div
-          role="menu"
-          className="absolute top-full right-0 z-20 mt-2 w-52 rounded-xl border border-neutral-25 bg-cream p-1.5 shadow-md"
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full border border-neutral-25 bg-base-white text-ink-strong transition-colors hover:bg-neutral-25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500"
+          aria-label="Customer actions"
         >
-          {canFreeze && (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                onFreeze();
-              }}
-              className="w-full rounded-lg px-3 py-2 text-left font-body text-sm font-semibold text-error-600 transition-colors hover:bg-neutral-25"
-            >
-              Freeze customer
-            </button>
-          )}
-          {canUnfreeze && (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                onUnfreeze();
-              }}
-              className="w-full rounded-lg px-3 py-2 text-left font-body text-sm font-semibold text-primary-600 transition-colors hover:bg-neutral-25"
-            >
-              Unfreeze customer
-            </button>
-          )}
-          {canToggleStatus && (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                onToggleStatus();
-              }}
+          <MoreHorizontal size={18} aria-hidden="true" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        sideOffset={8}
+        className="w-[356px] max-w-[calc(100vw-2rem)] rounded-2xl border border-neutral-25 bg-base-white p-3 shadow-lg ring-0"
+      >
+        {canEditDetails && (
+          <DropdownMenuItem
+            onSelect={onEditDetails}
+            className="group/item flex cursor-pointer items-center gap-3.5 rounded-xl px-3 py-3 text-ink-strong transition-colors hover:bg-cream/80 focus:bg-cream/80 data-[variant=default]:hover:text-ink-strong data-[variant=default]:hover:**:text-inherit data-[variant=default]:focus:text-ink-strong data-[variant=default]:focus:**:text-inherit"
+          >
+            <span className="grid size-11 shrink-0 place-items-center rounded-full bg-cream text-ink-strong transition-colors group-hover/item:bg-base-white group-focus/item:bg-base-white">
+              <UserEdit size={20} variant="Linear" color="currentColor" aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <span className="block font-body text-[15px] leading-snug font-bold text-ink-strong">
+                Edit details
+              </span>
+              <span className="mt-0.5 block font-body text-[13px] leading-snug text-neutral-400">
+                Contact, address, next of kin
+              </span>
+            </span>
+          </DropdownMenuItem>
+        )}
+
+        <DropdownMenuItem
+          onSelect={onViewKycDocuments}
+          className="group/item flex cursor-pointer items-center gap-3.5 rounded-xl px-3 py-3 text-ink-strong transition-colors hover:bg-cream/80 focus:bg-cream/80 data-[variant=default]:hover:text-ink-strong data-[variant=default]:hover:**:text-inherit data-[variant=default]:focus:text-ink-strong data-[variant=default]:focus:**:text-inherit"
+        >
+          <span className="grid size-11 shrink-0 place-items-center rounded-full bg-cream text-ink-strong transition-colors group-hover/item:bg-base-white group-focus/item:bg-base-white">
+            <DocumentText size={20} variant="Linear" color="currentColor" aria-hidden="true" />
+          </span>
+          <span className="min-w-0">
+            <span className="block font-body text-[15px] leading-snug font-bold text-ink-strong">
+              KYC documents
+            </span>
+            <span className="mt-0.5 block font-body text-[13px] leading-snug text-neutral-400">
+              View and download what they uploaded
+            </span>
+          </span>
+        </DropdownMenuItem>
+
+        <DropdownMenuItem
+          onSelect={onViewHistory}
+          className="group/item flex cursor-pointer items-center gap-3.5 rounded-xl px-3 py-3 text-ink-strong transition-colors hover:bg-cream/80 focus:bg-cream/80 data-[variant=default]:hover:text-ink-strong data-[variant=default]:hover:**:text-inherit data-[variant=default]:focus:text-ink-strong data-[variant=default]:focus:**:text-inherit"
+        >
+          <span className="grid size-11 shrink-0 place-items-center rounded-full bg-cream text-ink-strong transition-colors group-hover/item:bg-base-white group-focus/item:bg-base-white">
+            <Clock size={20} variant="Linear" color="currentColor" aria-hidden="true" />
+          </span>
+          <span className="min-w-0">
+            <span className="block font-body text-[15px] leading-snug font-bold text-ink-strong">
+              Status history
+            </span>
+            <span className="mt-0.5 block font-body text-[13px] leading-snug text-neutral-400">
+              Audit log of freezes and status changes
+            </span>
+          </span>
+        </DropdownMenuItem>
+
+        {canFreeze && (
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={onFreeze}
+            className="group/item flex cursor-pointer items-center gap-3.5 rounded-xl px-3 py-3 transition-colors hover:bg-error-50/50 focus:bg-error-50/50 data-[variant=destructive]:focus:bg-error-50/50"
+          >
+            <span className="grid size-11 shrink-0 place-items-center rounded-full bg-error-50 text-error-600 transition-colors group-hover/item:bg-error-100/70">
+              <Profile size={20} variant="Linear" color="currentColor" aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <span className="block font-body text-[15px] leading-snug font-bold text-error-700">
+                Freeze account
+              </span>
+              <span className="mt-0.5 block font-body text-[13px] leading-snug text-neutral-400">
+                Stop money leaving the account
+              </span>
+            </span>
+          </DropdownMenuItem>
+        )}
+
+        {canUnfreeze && (
+          <DropdownMenuItem
+            onSelect={onUnfreeze}
+            className="group/item flex cursor-pointer items-center gap-3.5 rounded-xl px-3 py-3 text-ink-strong transition-colors hover:bg-primary-50/50 focus:bg-primary-50/50 data-[variant=default]:hover:text-ink-strong data-[variant=default]:hover:**:text-inherit data-[variant=default]:focus:text-ink-strong data-[variant=default]:focus:**:text-inherit"
+          >
+            <span className="grid size-11 shrink-0 place-items-center rounded-full bg-primary-50 text-primary-600 transition-colors group-hover/item:bg-primary-100/70">
+              <Unlock size={20} variant="Linear" color="currentColor" aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <span className="block font-body text-[15px] leading-snug font-bold text-primary-700">
+                Unfreeze account
+              </span>
+              <span className="mt-0.5 block font-body text-[13px] leading-snug text-neutral-400">
+                Restore transfers and withdrawals
+              </span>
+            </span>
+          </DropdownMenuItem>
+        )}
+
+        {canToggleStatus && (
+          <DropdownMenuItem
+            variant={isSuspended ? 'default' : 'destructive'}
+            onSelect={onToggleStatus}
+            className={cn(
+              'group/item flex cursor-pointer items-center gap-3.5 rounded-xl px-3 py-3 transition-colors',
+              isSuspended
+                ? 'text-ink-strong hover:bg-success-50/50 focus:bg-success-50/50 data-[variant=default]:hover:text-ink-strong data-[variant=default]:hover:**:text-inherit data-[variant=default]:focus:text-ink-strong data-[variant=default]:focus:**:text-inherit'
+                : 'hover:bg-error-50/50 focus:bg-error-50/50 data-[variant=destructive]:focus:bg-error-50/50',
+            )}
+          >
+            <span
               className={cn(
-                'w-full rounded-lg px-3 py-2 text-left font-body text-sm font-semibold transition-colors hover:bg-neutral-25',
-                isSuspended ? 'text-success-700' : 'text-error-600',
+                'grid size-11 shrink-0 place-items-center rounded-full transition-colors',
+                isSuspended
+                  ? 'bg-success-50 text-success-700 group-hover/item:bg-success-100/70'
+                  : 'bg-error-50 text-error-600 group-hover/item:bg-error-100/70',
               )}
             >
-              {isSuspended ? 'Activate customer' : 'Deactivate customer'}
-            </button>
-          )}
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setOpen(false);
-              onViewHistory();
-            }}
-            className="w-full rounded-lg px-3 py-2 text-left font-body text-sm font-semibold text-ink-strong transition-colors hover:bg-neutral-25"
-          >
-            Status history
-          </button>
-        </div>
-      )}
-    </div>
+              {isSuspended ? (
+                <UserTick size={20} variant="Linear" color="currentColor" aria-hidden="true" />
+              ) : (
+                <UserRemove size={20} variant="Linear" color="currentColor" aria-hidden="true" />
+              )}
+            </span>
+            <span className="min-w-0">
+              <span
+                className={cn(
+                  'block font-body text-[15px] leading-snug font-bold',
+                  isSuspended ? 'text-success-700' : 'text-error-700',
+                )}
+              >
+                {isSuspended ? 'Activate user' : 'Deactivate user'}
+              </span>
+              <span className="mt-0.5 block font-body text-[13px] leading-snug text-neutral-400">
+                {isSuspended
+                  ? 'Restore sign-in and account access'
+                  : "They can't sign in or transact"}
+              </span>
+            </span>
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -426,8 +581,17 @@ function CustomerDetailView({
   initialTabPages,
   canChangeStatus = false,
   canFreeze = false,
+  canRequestKycCorrection = false,
+  canApproveKycCorrection = false,
+  currentStaffId,
+  currentStaffEmail,
   isSuperAdmin = false,
   initialStatusHistory = [],
+  initialKycCorrections = [],
+  kycDocuments = [],
+  onSaveCustomerDetails,
+  onDownloadKycDocument,
+  onDownloadAllKycDocuments,
 }: CustomerDetailViewProps) {
   const router = useRouter();
   const [userOverride, setUserOverride] = useState<{
@@ -498,6 +662,14 @@ function CustomerDetailView({
   const [activateDialogOpen, setActivateDialogOpen] = useState(false);
   const [freezeDialogOpen, setFreezeDialogOpen] = useState(false);
   const [unfreezeDialogOpen, setUnfreezeDialogOpen] = useState(false);
+  const [editDetailsDialogOpen, setEditDetailsDialogOpen] = useState(false);
+  const [kycDialogOpen, setKycDialogOpen] = useState(false);
+  const [loadedKycDocuments, setLoadedKycDocuments] = useState<CustomerKycDocument[] | null>(
+    kycDocuments.length > 0 ? kycDocuments : null,
+  );
+  const [kycLinksExpireAt, setKycLinksExpireAt] = useState<string | null>(null);
+  const [kycLoading, setKycLoading] = useState(false);
+  const [kycError, setKycError] = useState<string | null>(null);
   const [freezeReasonCode, setFreezeReasonCode] =
     useState<CustomerFreezeReasonCode>('SUSPECTED_FRAUD');
   const [statusReason, setStatusReason] = useState('');
@@ -509,6 +681,10 @@ function CustomerDetailView({
     initialStatusHistory,
   );
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [kycCorrections, setKycCorrections] =
+    useState<KycCorrectionRecord[]>(initialKycCorrections);
+  const [correctionsLoading, setCorrectionsLoading] = useState(false);
+  const [correctionsError, setCorrectionsError] = useState<string | null>(null);
 
   const isSuspended = user.status === 'suspended';
   const rawStatus = user.rawStatus?.toUpperCase() ?? '';
@@ -520,7 +696,10 @@ function CustomerDetailView({
     rawStatus !== 'BANNED' &&
     user.status !== 'pending';
   const canFreezeThisCustomer = canFreeze && !isFrozen;
-  const canUnfreezeThisCustomer = isSuperAdmin && isFrozen;
+  const canUnfreezeThisCustomer = (isSuperAdmin || canFreeze) && isFrozen;
+  const canEditThisCustomer =
+    canRequestKycCorrection || isSuperAdmin || Boolean(onSaveCustomerDetails);
+  const identityFieldsLocked = profile.bvnVerified || isTier1OrHigher(user.tier);
 
   const transactions = fullTabItems.transactions ?? transactionsPage.items;
   const investments = fullTabItems.investments ?? investmentsPage.items;
@@ -532,6 +711,7 @@ function CustomerDetailView({
     { value: 'investments' as const, label: 'Investments', count: investmentsPage.total },
     { value: 'loans' as const, label: 'Loans', count: loansPage.total },
     { value: 'lease' as const, label: 'Lease', count: leasePage.total },
+    { value: 'corrections' as const, label: 'Correction history', count: kycCorrections.length },
   ];
 
   async function handleServerPageChange(nextPage: number) {
@@ -700,12 +880,110 @@ function CustomerDetailView({
     }
   }
 
+  function areKycLinksExpiringSoon(): boolean {
+    if (!kycLinksExpireAt) return false;
+    const expiresMs = Date.parse(kycLinksExpireAt);
+    return Number.isFinite(expiresMs) && expiresMs - Date.now() < 60_000;
+  }
+
+  async function loadKycDocuments(): Promise<CustomerKycDocument[]> {
+    setKycLoading(true);
+    setKycError(null);
+    try {
+      const result = await fetchCustomerDocumentsClient(user.id);
+      setLoadedKycDocuments(result.documents);
+      setKycLinksExpireAt(result.linksExpireAt);
+      return result.documents;
+    } catch (error) {
+      setKycError(error instanceof Error ? error.message : 'Unable to load KYC documents.');
+      return loadedKycDocuments ?? [];
+    } finally {
+      setKycLoading(false);
+    }
+  }
+
+  function openKycDocumentsDialog() {
+    setKycDialogOpen(true);
+    if (loadedKycDocuments === null || areKycLinksExpiringSoon()) {
+      void loadKycDocuments();
+    }
+  }
+
+  function triggerExternalDownload(url: string, fileName?: string) {
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    if (fileName) anchor.download = fileName;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+  }
+
+  async function handleDownloadKycDocument(doc: CustomerKycDocument) {
+    if (onDownloadKycDocument) {
+      await onDownloadKycDocument(doc);
+      return;
+    }
+    let targetDoc = doc;
+    if (areKycLinksExpiringSoon()) {
+      const refreshed = await loadKycDocuments();
+      targetDoc = refreshed.find((item) => item.id === doc.id || item.fileName === doc.fileName) ?? doc;
+    }
+    const url = targetDoc.downloadUrl ?? targetDoc.viewUrl;
+    if (!url) {
+      throw new Error('Download link is unavailable for this document.');
+    }
+    triggerExternalDownload(url, targetDoc.fileName);
+  }
+
+  async function handleDownloadAllKycDocuments(docs: CustomerKycDocument[]) {
+    if (onDownloadAllKycDocuments) {
+      await onDownloadAllKycDocuments(docs);
+      return;
+    }
+    let targetDocs = docs;
+    if (areKycLinksExpiringSoon()) {
+      targetDocs = await loadKycDocuments();
+    }
+    const downloadable = targetDocs.filter((doc) => Boolean(doc.downloadUrl ?? doc.viewUrl));
+    if (downloadable.length === 0) {
+      throw new Error('No downloadable KYC documents are available.');
+    }
+    for (const doc of downloadable) {
+      const url = doc.downloadUrl ?? doc.viewUrl;
+      if (url) triggerExternalDownload(url, doc.fileName);
+    }
+  }
+
+  async function loadCustomerCorrections() {
+    setCorrectionsLoading(true);
+    setCorrectionsError(null);
+    try {
+      const next = await fetchCustomerKycCorrectionsClient(user.id);
+      setKycCorrections(next);
+    } catch (error) {
+      setCorrectionsError(
+        error instanceof Error ? error.message : 'Unable to load correction history.',
+      );
+    } finally {
+      setCorrectionsLoading(false);
+    }
+  }
+
   function changeTab(next: string) {
     const nextTab = next as Tab;
     setTab(nextTab);
     setStatusFilter('all');
     setAmountFilters(DEFAULT_AMOUNT_RANGE_FILTERS);
     setSearch('');
+    if (nextTab === 'corrections') {
+      setPage(1);
+      if (kycCorrections.length === 0 && !correctionsLoading) {
+        void loadCustomerCorrections();
+      }
+      return;
+    }
     const currentServerPage =
       nextTab === 'transactions'
         ? transactionsPage.page
@@ -826,7 +1104,7 @@ function CustomerDetailView({
     minAmount !== undefined ||
     maxAmount !== undefined;
 
-  const hasFullTabDataset = Boolean(fullTabItems[tab]);
+  const hasFullTabDataset = tab !== 'corrections' && Boolean(fullTabItems[tab]);
   const needsFullTabFetch =
     Boolean(initialTabPages) &&
     isFilteredInTab &&
@@ -964,7 +1242,7 @@ function CustomerDetailView({
 
   const infoFields = [
     { label: 'Account number', value: profile.accountNumber },
-    { label: 'Phone', value: user.phone },
+    { label: 'Address', value: profile.address || user.address || '—' },
     { label: 'Tier', value: user.tier ?? '—' },
     { label: 'BVN', value: profile.bvnVerified ? 'Verified' : 'Unverified' },
     { label: 'Registered', value: formatJoinedDate(user.joinedDate) },
@@ -972,22 +1250,230 @@ function CustomerDetailView({
   ];
 
   const headCellClass =
-    'px-5 py-3 font-body text-[13px] leading-[150%] font-bold uppercase tracking-wide text-[#9E9791]';
-  const cellClass = 'px-5 py-3 font-body text-[11px] leading-[140%] font-normal text-[#9E9791]';
+    'px-5 py-3 font-body text-[13px] leading-[150%] font-bold uppercase tracking-wide text-neutral-300';
+  const cellClass = 'px-5 py-3 font-body text-[11px] leading-[140%] font-normal text-neutral-300';
+
+  const editDefaultValues = useMemo(() => {
+    // Prefer the stored name parts: splitting the display name puts a two-word
+    // surname (e.g. "Van Dyke") partly into the middle name.
+    const hasNameParts =
+      user.firstName !== undefined || user.otherNames !== undefined || user.lastName !== undefined;
+    const { firstName, lastName, otherName } = hasNameParts
+      ? {
+          firstName: user.firstName ?? '',
+          lastName: user.lastName ?? '',
+          otherName: user.otherNames ?? '',
+        }
+      : splitCustomerName(user.name);
+    return {
+      firstName,
+      lastName,
+      otherName,
+      phone: user.phone === '—' ? '' : user.phone,
+      dateOfBirth: user.dateOfBirth ?? '',
+      gender: user.gender?.toUpperCase() ?? '',
+      residentialAddress: profile.address ?? user.address ?? '',
+      nin: user.nin ?? '',
+      bvn: user.bvnMasked ?? '',
+    };
+  }, [
+    user.name,
+    user.firstName,
+    user.otherNames,
+    user.lastName,
+    user.phone,
+    user.dateOfBirth,
+    user.gender,
+    user.address,
+    user.nin,
+    user.bvnMasked,
+    profile.address,
+  ]);
+
+  const latestFreezeEvent = useMemo(
+    () => statusHistory.find((item) => item.action === 'FREEZE') ?? null,
+    [statusHistory],
+  );
+  const frozenByDisplay = (() => {
+    const historyActor = latestFreezeEvent?.changedBy?.trim();
+    const rawFrozenBy = user.frozenBy?.trim();
+    const looksLikeUuid = (value?: string | null) =>
+      Boolean(value && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value));
+    if (historyActor && !looksLikeUuid(historyActor)) {
+      const actorTag =
+        latestFreezeEvent?.actorType === 'ADMIN'
+          ? ' (admin)'
+          : latestFreezeEvent?.actorType === 'CUSTOMER'
+            ? ' (customer)'
+            : '';
+      return `${historyActor}${actorTag}`;
+    }
+    if (rawFrozenBy) return rawFrozenBy;
+    return user.frozenByCustomer ? 'Customer' : '—';
+  })();
+  const frozenReasonDisplay = (() => {
+    const raw = user.frozenReason?.trim();
+    const upper = raw?.toUpperCase() ?? '';
+    if (upper in FREEZE_REASON_CODE_LABEL) {
+      if (latestFreezeEvent?.reason && latestFreezeEvent.reason !== '—') {
+        return latestFreezeEvent.reason;
+      }
+      return FREEZE_REASON_CODE_LABEL[upper as CustomerFreezeReasonCode];
+    }
+    return raw || latestFreezeEvent?.reason || '—';
+  })();
+
+  async function handleSaveCustomerDetails(values: EditCustomerDetailsInput) {
+    if (onSaveCustomerDetails) {
+      await onSaveCustomerDetails(values);
+      return;
+    }
+
+    const toIsoDateOfBirth = (raw?: string): string | undefined => {
+      const trimmed = raw?.trim();
+      if (!trimmed) return undefined;
+      const ddmmyyyy = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(trimmed);
+      if (ddmmyyyy) return `${ddmmyyyy[3]}-${ddmmyyyy[2]}-${ddmmyyyy[1]}`;
+      return trimmed;
+    };
+
+    const payload: KycCorrectionPayload = {
+      reason: values.reason.trim(),
+      evidence_ref: values.evidenceRef.trim(),
+    };
+    if (!identityFieldsLocked) {
+      if (values.firstName.trim() !== editDefaultValues.firstName.trim()) {
+        payload.first_name = values.firstName.trim();
+      }
+      if ((values.lastName ?? '').trim() !== editDefaultValues.lastName.trim()) {
+        payload.last_name = (values.lastName ?? '').trim();
+      }
+      if ((values.otherName ?? '').trim() !== editDefaultValues.otherName.trim()) {
+        payload.other_names = (values.otherName ?? '').trim();
+      }
+      if ((values.phone ?? '').trim() !== editDefaultValues.phone.trim()) {
+        payload.phone = (values.phone ?? '').trim();
+      }
+      const nextDob = toIsoDateOfBirth(values.dateOfBirth);
+      const prevDob = toIsoDateOfBirth(editDefaultValues.dateOfBirth);
+      if (nextDob && nextDob !== prevDob) payload.date_of_birth = nextDob;
+    }
+    if ((values.residentialAddress ?? '').trim() !== editDefaultValues.residentialAddress.trim()) {
+      payload.address = (values.residentialAddress ?? '').trim();
+    }
+
+    const hasFieldChange =
+      payload.first_name !== undefined ||
+      payload.last_name !== undefined ||
+      payload.other_names !== undefined ||
+      payload.phone !== undefined ||
+      payload.date_of_birth !== undefined ||
+      payload.address !== undefined;
+
+    if (!hasFieldChange) {
+      toast.info('No changes to submit.');
+      return;
+    }
+
+    const created = await requestKycCorrectionClient(user.id, payload);
+    setKycCorrections((prev) => [created, ...prev.filter((item) => item.id !== created.id)]);
+    toast.success('Correction request sent for approval');
+    router.refresh();
+  }
 
   return (
     <div className="flex flex-col gap-5 px-4 py-4 sm:px-6 lg:px-8 lg:py-5">
-      <Link
-        href="/customers"
-        className="flex w-fit items-center gap-3 font-body text-sm font-semibold text-neutral-400 transition-colors hover:text-ink-strong"
-      >
-        <span className="grid size-9 shrink-0 place-items-center rounded-full border border-neutral-25 bg-base-white text-ink-strong">
-          <ArrowLeft size={16} aria-hidden="true" />
-        </span>
-        All customers
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link
+          href="/customers"
+          className="flex w-fit items-center gap-3 font-body text-sm font-semibold text-neutral-400 transition-colors hover:text-ink-strong"
+        >
+          <span className="back-button size-11 shrink-0">
+            <ArrowLeft size={20} variant="Linear" color="currentColor" aria-hidden="true" />
+          </span>
+          All customers
+        </Link>
+        {canUnfreezeThisCustomer && (
+          <Button
+            type="button"
+            variant="destructive"
+            size="default"
+            onClick={() => {
+              setStatusReason('');
+              setStatusError(null);
+              setUnfreezeDialogOpen(true);
+            }}
+            className="h-10 gap-2 rounded-full px-5 font-body text-sm font-bold"
+          >
+            <Lock1 size={16} variant="Linear" aria-hidden="true" />
+            Unfreeze account
+          </Button>
+        )}
+      </div>
 
       <div className="flex flex-col gap-5 rounded-[20px] border border-neutral-25 bg-cream p-5">
+        {isFrozen && (
+          <div
+            role="status"
+            className="flex flex-col gap-3 rounded-xl border border-error-200 bg-error-50/90 px-5 py-4"
+          >
+            <div className="flex items-center gap-2 font-body text-[13px] font-bold text-error-700">
+              <Lock1 size={16} variant="Linear" color="currentColor" className="shrink-0" aria-hidden="true" />
+              <span>
+                Account frozen{user.frozenReference ? ` · ${user.frozenReference}` : ''}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="min-w-0">
+                <p className="font-body text-[11px] font-medium text-neutral-400">Frozen on</p>
+                <p className="mt-1 truncate font-body text-xs font-bold text-ink-strong sm:text-[13px]">
+                  {user.frozenAt ? formatDateTime(user.frozenAt) : '—'}
+                </p>
+              </div>
+              <div className="min-w-0">
+                <p className="font-body text-[11px] font-medium text-neutral-400">Frozen by</p>
+                <p
+                  className="mt-1 truncate font-body text-xs font-bold text-ink-strong sm:text-[13px]"
+                  title={frozenByDisplay}
+                >
+                  {frozenByDisplay}
+                </p>
+              </div>
+              <div className="min-w-0">
+                <p className="font-body text-[11px] font-medium text-neutral-400">Reason</p>
+                <p
+                  className="mt-1 truncate font-body text-xs font-bold text-ink-strong sm:text-[13px]"
+                  title={frozenReasonDisplay}
+                >
+                  {frozenReasonDisplay}
+                </p>
+              </div>
+              <div className="min-w-0">
+                <p className="font-body text-[11px] font-medium text-neutral-400">Callback</p>
+                <p className="mt-1 truncate font-body text-xs font-bold text-ink-strong sm:text-[13px]">
+                  {user.frozenCallbackStatus || 'Not called yet'}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {isSuspended && (
+          <div
+            role="status"
+            className="flex items-center gap-2.5 rounded-xl border border-[#F3D27A] bg-[#FEF3C7] px-4 py-3 font-body text-xs font-medium text-[#92400E] sm:text-[13px]"
+          >
+            <UserRemove
+              size={16}
+              variant="Linear"
+              color="currentColor"
+              className="shrink-0"
+              aria-hidden="true"
+            />
+            <span>This account is deactivated. The customer can&apos;t sign in or transact.</span>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center gap-6">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <AvatarInitials
@@ -1002,23 +1488,14 @@ function CustomerDetailView({
                 <StatusBadge tone={USER_STATUS_TONE[user.status]}>
                   {USER_STATUS_LABEL[user.status]}
                 </StatusBadge>
-                {isFrozen && (
-                  <>
-                    <StatusBadge tone="error">Frozen</StatusBadge>
-                    {user.frozenAt && (
-                      <span className="font-body text-xs font-medium text-neutral-400">
-                        Frozen {formatDateTime(user.frozenAt)}
-                      </span>
-                    )}
-                  </>
-                )}
+                {isFrozen && <StatusBadge tone="error">Frozen</StatusBadge>}
               </div>
               <p className="mt-0.5 truncate font-body text-[13px] text-neutral-300">
-                {user.email} · {user.phone} · Customer ID {profile.customerRef}
+                {user.email} · {user.phone} · Customer ID: {profile.customerRef}
               </p>
             </div>
           </div>
-          <div className="flex min-w-[280px] flex-1 items-start gap-3 sm:max-w-[460px]">
+          <div className="flex w-full min-w-0 flex-1 items-start gap-3 sm:min-w-[280px] sm:max-w-[460px]">
             <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5 rounded-lg border border-neutral-25 bg-cream-dark p-4.5">
               <p className="font-body text-[13px] leading-[150%] font-bold text-ink-strong">
                 Account balance
@@ -1035,9 +1512,12 @@ function CustomerDetailView({
             </div>
             <OverflowMenu
               isSuspended={isSuspended}
+              canEditDetails={canEditThisCustomer}
               canToggleStatus={canToggleThisCustomer}
               canFreeze={canFreezeThisCustomer}
               canUnfreeze={canUnfreezeThisCustomer}
+              onEditDetails={() => setEditDetailsDialogOpen(true)}
+              onViewKycDocuments={openKycDocumentsDialog}
               onToggleStatus={() => {
                 setStatusReason('');
                 setStatusError(null);
@@ -1121,6 +1601,26 @@ function CustomerDetailView({
       <div className="flex flex-col overflow-hidden rounded-card border border-neutral-25 bg-cream">
         <CategoryTabs label="Customer activity" tabs={tabs} value={tab} onChange={changeTab} />
 
+        {tab === 'corrections' ? (
+          <CustomerCorrectionHistoryTab
+            records={kycCorrections}
+            loading={correctionsLoading}
+            error={correctionsError}
+            onRetry={() => void loadCustomerCorrections()}
+            currentStaffId={currentStaffId}
+            currentStaffEmail={currentStaffEmail}
+            canApprove={canApproveKycCorrection || isSuperAdmin}
+            onRecordUpdated={(updated) => {
+              setKycCorrections((prev) =>
+                prev.map((item) => (item.id === updated.id ? updated : item)),
+              );
+              if (updated.status === 'APPLIED') {
+                router.refresh();
+              }
+            }}
+          />
+        ) : (
+          <>
         <div className="flex flex-col gap-3 border-b border-neutral-25 px-5 py-4 md:flex-row md:items-center md:justify-between">
           <div role="group" aria-label="Status" className="flex flex-wrap gap-2.5">
             {statusOptions.map((option) => (
@@ -1133,10 +1633,10 @@ function CustomerDetailView({
                 }}
                 aria-pressed={statusFilter === option.value}
                 className={cn(
-                  'h-[30px] shrink-0 rounded-[999px] border px-5 py-1 font-body text-[11px] font-bold leading-[140%]',
+                  'h-[30px] shrink-0 rounded-full border px-5 py-1 font-body text-[11px] font-bold leading-[140%]',
                   statusFilter === option.value
                     ? 'border-ink-strong bg-ink-strong text-base-white'
-                    : 'border-[#E0DDD9] bg-white text-ink-strong hover:bg-white',
+                    : 'border-neutral-50 bg-base-white text-ink-strong hover:bg-cream-dark',
                 )}
               >
                 {option.label}
@@ -1189,7 +1689,7 @@ function CustomerDetailView({
           />
         ) : (
           <>
-            <div className="max-h-[420px] overflow-auto scrollbar-thin">
+            <div className="max-h-[420px] w-full overflow-auto overscroll-x-contain pr-2 pb-3 scrollbar-thin">
               {tab === 'transactions' && (
                 <table className="w-full min-w-[900px] table-fixed border-collapse">
                   <thead className="sticky top-0 z-10 bg-cream">
@@ -1370,6 +1870,8 @@ function CustomerDetailView({
             </div>
           </>
         )}
+          </>
+        )}
       </div>
 
       <DeactivateCustomerModal
@@ -1430,6 +1932,27 @@ function CustomerDetailView({
         onConfirm={handleConfirmUnfreeze}
       />
 
+      <EditCustomerDetailsModal
+        open={editDetailsDialogOpen}
+        onOpenChange={setEditDetailsDialogOpen}
+        defaultValues={editDefaultValues}
+        identityFieldsLocked={identityFieldsLocked}
+        onSave={handleSaveCustomerDetails}
+      />
+
+      <KycDocumentsModal
+        open={kycDialogOpen}
+        onOpenChange={setKycDialogOpen}
+        customerName={user.name}
+        tier={user.tier}
+        documents={loadedKycDocuments ?? kycDocuments}
+        loading={kycLoading}
+        error={kycError}
+        onRetry={() => void loadKycDocuments()}
+        onDownloadDocument={handleDownloadKycDocument}
+        onDownloadAll={handleDownloadAllKycDocuments}
+      />
+
       <Dialog open={historyDialogOpen} onOpenChange={setHistoryDialogOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
@@ -1444,9 +1967,13 @@ function CustomerDetailView({
                 Loading status history…
               </p>
             ) : statusHistory.length === 0 ? (
-              <p className="py-6 text-center font-body text-sm text-neutral-300">
-                No status changes recorded for this customer yet.
-              </p>
+              <EmptyState
+                size="sm"
+                illustration={<EmptyStateIllustration variant="transactions" className="max-w-44" />}
+                heading="No status history yet"
+                description="No status changes recorded for this customer yet."
+                className="py-8"
+              />
             ) : (
               <ul className="flex flex-col gap-3">
                 {statusHistory.map((item) => {

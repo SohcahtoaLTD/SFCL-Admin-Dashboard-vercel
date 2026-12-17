@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCustomerOverviewSummary,
   buildCustomersQueryString,
+  isCustomerFrozen,
   mapAdminStaffDto,
   mapCustomerAccountDto,
   parseAdminUsersResponse,
@@ -44,6 +45,8 @@ describe('users mappers', () => {
       phone: '08012345678',
       role: 'customer',
       status: 'active',
+      isFrozen: false,
+      frozenByCustomer: false,
       tier: 'Tier 2',
       walletBalance: null,
       joinedDate: '2026-11-01T10:00:00.000Z',
@@ -190,9 +193,12 @@ describe('users mappers', () => {
     ], admins);
 
     expect(summary).toEqual({
+      totalCustomers: 1,
       activeCustomers: 1,
       incompleteRegistrations: 0,
       inactiveCustomers: 0,
+      frozenAccounts: 0,
+      activeFrozenAccounts: 0,
       adminUsers: 2,
       activeAdmins: 1,
     });
@@ -235,6 +241,7 @@ describe('users mappers', () => {
     });
 
     expect(summary).toEqual({
+      totalCustomers: 252,
       activeCustomers: 186,
       incompleteRegistrations: 28,
       inactiveCustomers: 38,
@@ -282,6 +289,9 @@ describe('users mappers', () => {
     });
 
     expect(profile.user.status).toBe('suspended');
+    expect(profile.user.firstName).toBe('Ada');
+    expect(profile.user.otherNames).toBe('');
+    expect(profile.user.lastName).toBe('Obi');
     expect(profile.user.rawStatus).toBe('BLOCKED');
     expect(profile.accountNumber).toBe('1100000001');
     expect(profile.customerRef).toBe('REF-123');
@@ -453,5 +463,21 @@ describe('users mappers', () => {
       toStatus: null,
       changedByEmail: 'super@sfcl.com',
     });
+  });
+});
+
+describe('isCustomerFrozen', () => {
+  it('treats any freeze signal as frozen', () => {
+    expect(isCustomerFrozen({ is_frozen: true })).toBe(true);
+    expect(isCustomerFrozen({ is_frozen: false, frozen_by_customer: true })).toBe(true);
+    expect(isCustomerFrozen({ is_frozen: false, account_status: 'frozen' })).toBe(true);
+    expect(isCustomerFrozen({ frozen_at: '2026-12-17T10:00:00.000Z' })).toBe(true);
+  });
+
+  it('trusts an explicit false flag over a leftover freeze timestamp', () => {
+    expect(isCustomerFrozen({ is_frozen: false, frozen_at: '2026-12-01T10:00:00.000Z' })).toBe(
+      false,
+    );
+    expect(isCustomerFrozen({ account_status: 'ACTIVE' })).toBe(false);
   });
 });

@@ -5,6 +5,10 @@ export type UserStatus = 'active' | 'suspended' | 'pending';
 export interface AdminUser {
   id: string;
   name: string;
+  /** Name parts as stored, when the source returns them separately. */
+  firstName?: string;
+  otherNames?: string;
+  lastName?: string;
   email: string;
   phone: string;
   role: UserRole;
@@ -15,6 +19,13 @@ export interface AdminUser {
   frozenAt?: string | null;
   frozenBy?: string | null;
   frozenReason?: string | null;
+  frozenReference?: string | null;
+  frozenCallbackStatus?: string | null;
+  address?: string | null;
+  dateOfBirth?: string | null;
+  gender?: string | null;
+  nin?: string | null;
+  bvnMasked?: string | null;
   tier?: string | null;
   walletBalance?: number | null;
   /** ISO 8601 timestamp. */
@@ -42,6 +53,9 @@ export interface CustomerAccountDto {
   documents_verified?: string | null;
   proof_of_address_verification_status?: string | null;
   identification_doc_verification_status?: string | null;
+  is_frozen?: boolean | null;
+  frozen_by_customer?: boolean | null;
+  frozen_at?: string | null;
 }
 
 export interface CustomerPaginationMetaDto {
@@ -90,9 +104,12 @@ export interface AdminStaffDto {
 }
 
 export interface CustomerOverviewSummary {
+  totalCustomers?: number;
   activeCustomers: number;
   incompleteRegistrations: number;
   inactiveCustomers: number;
+  frozenAccounts?: number;
+  activeFrozenAccounts?: number;
   adminUsers: number;
   activeAdmins: number;
 }
@@ -101,6 +118,7 @@ export interface CustomerProfile {
   user: AdminUser;
   customerRef: string;
   accountNumber: string;
+  address?: string | null;
   bvnVerified: boolean;
   lastLogin: string;
   accountBalance: number;
@@ -174,3 +192,75 @@ export interface CustomerRestrictionEventResult {
 export type FreezeCustomerResult = CustomerRestrictionEventResult;
 
 export type UnfreezeCustomerResult = CustomerRestrictionEventResult;
+
+export interface EditCustomerDetailsInput {
+  firstName: string;
+  lastName?: string;
+  otherName?: string;
+  phone?: string;
+  dateOfBirth?: string;
+  gender?: string;
+  residentialAddress?: string;
+  nin?: string;
+  bvn?: string;
+  reason: string;
+  evidenceRef: string;
+}
+
+export type KycCorrectionStatus = 'PENDING' | 'APPLIED' | 'REJECTED';
+
+export interface KycCorrectionPayload {
+  first_name?: string;
+  other_names?: string;
+  last_name?: string;
+  date_of_birth?: string;
+  phone?: string;
+  address?: string;
+  reason: string;
+  evidence_ref: string;
+}
+
+export interface KycCorrectionRecord {
+  id: string;
+  userId: string;
+  customerName?: string | null;
+  status: KycCorrectionStatus;
+  previousValues: Record<string, string | null>;
+  newValues: Record<string, string | null>;
+  reason: string;
+  evidenceRef: string;
+  requestedBy: string;
+  requestedByName?: string | null;
+  requestedByEmail: string;
+  reviewedBy: string | null;
+  reviewedByEmail: string | null;
+  reviewedAt: string | null;
+  reviewNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CustomerKycDocument {
+  id: string;
+  kind?: string | null;
+  documentType?: string | null;
+  identificationNumber?: string | null;
+  verificationStatus?: string | null;
+  verifiedBy?: string | null;
+  verifiedAt?: string | null;
+  title: string;
+  fileName: string;
+  fileType: string;
+  fileSize?: string | null;
+  uploadedAt?: string | null;
+  viewUrl?: string | null;
+  downloadUrl?: string | null;
+}
+
+export interface CustomerKycDocumentsResult {
+  userId: string;
+  documentsId: string | null;
+  overallStatus: string | null;
+  documents: CustomerKycDocument[];
+  linksExpireAt: string | null;
+}

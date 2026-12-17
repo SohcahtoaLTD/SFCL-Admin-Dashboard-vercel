@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const authenticatedServerFetch = vi.fn();
 const getTransactions = vi.fn();
 const getInvestments = vi.fn();
 const getLoans = vi.fn();
 
 vi.mock('server-only', () => ({}));
-vi.mock('@/lib/server/auth-session', () => ({ authenticatedServerFetch: vi.fn() }));
+vi.mock('@/lib/server/auth-session', () => ({ authenticatedServerFetch }));
 vi.mock('@/features/transactions/server', () => ({ getTransactions }));
 vi.mock('@/features/investments/server', () => ({ getInvestments }));
 vi.mock('@/features/loans/server', () => {
@@ -21,7 +22,8 @@ vi.mock('@/features/loans/server', () => {
   };
 });
 
-const { getCustomerActivity } = await import('./users');
+const { getCustomerActivity, getCustomerProfile, getPendingKycCorrections, MAX_CORRECTION_NAME_LOOKUPS } =
+  await import('./users');
 
 const EMAIL = 'ada@example.com';
 
@@ -61,5 +63,112 @@ describe('getCustomerActivity', () => {
       '[customer-activity] loans request failed',
       expect.any(Error),
     );
+  });
+});
+
+describe('getCustomerProfile 404 handling', () => {
+  afterEach(() => {
+    authenticatedServerFetch.mockReset();
+  });
+
+  it('throws a load error on non-JSON 404 (e.g. offline tunnel) instead of triggering notFound()', async () => {
+    authenticatedServerFetch.mockResolvedValueOnce(
+      new Response('', { status: 404, headers: { 'content-type': 'text/plain' } }),
+    );
+
+    await expect(getCustomerProfile('cbf2760c-bfe3-426f-a48f-20c65daa4f8c')).rejects.toThrow(
+      'Unable to load customer profile. Please try again.',
+    );
+  });
+
+  it('falls back to customer list record when detail endpoint returns JSON 404 for an incomplete customer', async () => {
+    authenticatedServerFetch
+      .mockResolvedValueOnce(
+        Response.json({ success: false, error: { message: 'Customer not found' } }, { status: 404 }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          data: {
+            data: [
+              {
+                id: 'cbf2760c-bfe3-426f-a48f-20c65daa4f8c',
+                first_name: 'Tunde',
+                last_name: 'Ojo',
+                email: 'tunde.ojo@example.com',
+                phone: '+2348011111111',
+                account_status: 'INACTIVE',
+                created_at: '2026-11-20T10:00:00.000Z',
+              },
+            ],
+            meta: { total: 1, page: 1, last_page: 1 },
+          },
+        }),
+      );
+
+    const profile = await getCustomerProfile('cbf2760c-bfe3-426f-a48f-20c65daa4f8c');
+    expect(profile).not.toBeNull();
+    expect(profile?.user.name).toBe('Tunde Ojo');
+    expect(profile?.user.status).toBe('pending');
+  });
+});
+
+describe('getPendingKycCorrections customer names', () => {
+  afterEach(() => {
+    authenticatedServerFetch.mockReset();
+  });
+
+  const correction = (id: string, userId: string) => ({
+    id,
+    user_id: userId,
+    status: 'PENDING',
+    previous_values: { address: 'Old' },
+    new_values: { address: 'New' },
+    reason: 'Customer moved house',
+    evidence_ref: 'SUP-1',
+    requested_by: 'staff-1',
+    created_at: '2026-12-07T10:00:00.000Z',
+  });
+
+  it('looks up each customer once and leaves a row unnamed when the lookup fails', async () => {
+    authenticatedServerFetch.mockImplementation(async (path: string) => {
+      if (path.startsWith('/api/user/admin/kyc-corrections')) {
+        return Response.json({
+          success: true,
+          data: [correction('c1', 'u-1'), correction('c2', 'u-1'), correction('c3', 'u-2')],
+        });
+      }
+      if (path === '/api/user/admin/customers/u-1') {
+        return Response.json({
+          success: true,
+          data: { profile: { id: 'u-1', first_name: 'Ada', last_name: 'Obi' } },
+        });
+      }
+      return Response.json({ success: false }, { status: 500 });
+    });
+
+    const records = await getPendingKycCorrections();
+    expect(records.map((r) => r.customerName)).toEqual(['Ada Obi', 'Ada Obi', null]);
+    const lookups = authenticatedServerFetch.mock.calls.filter(([path]) =>
+      String(path).startsWith('/api/user/admin/customers/'),
+    );
+    expect(lookups).toHaveLength(2);
+  });
+
+  it('caps the number of profile lookups', async () => {
+    const many = Array.from({ length: MAX_CORRECTION_NAME_LOOKUPS + 5 }, (_, i) =>
+      correction(`c${i}`, `u-${i}`),
+    );
+    authenticatedServerFetch.mockImplementation(async (path: string) =>
+      path.startsWith('/api/user/admin/kyc-corrections')
+        ? Response.json({ success: true, data: many })
+        : Response.json({ success: true, data: { profile: { first_name: 'X' } } }),
+    );
+
+    await getPendingKycCorrections();
+    const lookups = authenticatedServerFetch.mock.calls.filter(([path]) =>
+      String(path).startsWith('/api/user/admin/customers/'),
+    );
+    expect(lookups).toHaveLength(MAX_CORRECTION_NAME_LOOKUPS);
   });
 });

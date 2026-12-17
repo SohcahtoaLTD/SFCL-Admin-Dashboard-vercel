@@ -29,8 +29,13 @@ function LoginView() {
     // "Log in" in the gap before the dashboard transition begins.
     let isNavigating = false;
     try {
-      await login(values);
+      const result = await login(values);
       isNavigating = true;
+      if (result.mustSetPassword) {
+        const emailParam = encodeURIComponent(values.email.trim());
+        router.replace(`/reset-password?email=${emailParam}`);
+        return;
+      }
       showSuccessToast('Login successful', 'auth-login-success');
       router.replace('/dashboard');
     } catch (error) {

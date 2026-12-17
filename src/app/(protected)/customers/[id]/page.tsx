@@ -6,14 +6,17 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { CustomerDetailView } from '@/features/users';
 import {
   getCustomerInvestmentsTab,
+  getCustomerKycCorrections,
   getCustomerLoansTab,
   getCustomerProfile,
   getCustomerStatusHistory,
   getCustomerTransactionsTab,
 } from '@/features/users/server';
 import {
+  canApproveKycCorrection,
   canChangeCustomerStatus,
   canFreezeCustomer,
+  canRequestKycCorrection,
   getCurrentUserProfile,
   isSuperAdmin,
 } from '@/lib/server/auth-session';
@@ -43,14 +46,21 @@ async function CustomerDetailContent({ params }: { params: Promise<{ id: string 
   if (!profile) notFound();
 
   const customerSummary = { name: profile.user.name, email: profile.user.email };
-  const [transactionsPage, investmentsPage, loansPage, leasePage, statusHistory] =
-    await Promise.all([
-      getCustomerTransactionsTab(id, customerSummary, { page: 1, per_page: 10 }),
-      getCustomerInvestmentsTab(id, { id, ...customerSummary }, { page: 1, per_page: 10 }),
-      getCustomerLoansTab(id, 'loan', customerSummary, { page: 1, per_page: 10 }),
-      getCustomerLoansTab(id, 'lease', customerSummary, { page: 1, per_page: 10 }),
-      getCustomerStatusHistory(id),
-    ]);
+  const [
+    transactionsPage,
+    investmentsPage,
+    loansPage,
+    leasePage,
+    statusHistory,
+    kycCorrections,
+  ] = await Promise.all([
+    getCustomerTransactionsTab(id, customerSummary, { page: 1, per_page: 10 }),
+    getCustomerInvestmentsTab(id, { id, ...customerSummary }, { page: 1, per_page: 10 }),
+    getCustomerLoansTab(id, 'loan', customerSummary, { page: 1, per_page: 10 }),
+    getCustomerLoansTab(id, 'lease', customerSummary, { page: 1, per_page: 10 }),
+    getCustomerStatusHistory(id),
+    getCustomerKycCorrections(id),
+  ]);
 
   return (
     <CustomerDetailView
@@ -67,8 +77,13 @@ async function CustomerDetailContent({ params }: { params: Promise<{ id: string 
       }}
       canChangeStatus={canChangeCustomerStatus(adminProfile)}
       canFreeze={canFreezeCustomer(adminProfile)}
+      canRequestKycCorrection={canRequestKycCorrection(adminProfile)}
+      canApproveKycCorrection={canApproveKycCorrection(adminProfile)}
+      currentStaffId={adminProfile.staffId}
+      currentStaffEmail={adminProfile.email}
       isSuperAdmin={isSuperAdmin(adminProfile)}
       initialStatusHistory={statusHistory}
+      initialKycCorrections={kycCorrections}
     />
   );
 }

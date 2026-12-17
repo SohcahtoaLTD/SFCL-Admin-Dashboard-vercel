@@ -140,6 +140,11 @@ function isTransientSocketError(error: unknown): boolean {
   return false;
 }
 
+export type BackendRequestInit = RequestInit & {
+  /** Set to `false` for a `GET` that changes data, so a dropped connection never repeats it. */
+  retry?: boolean;
+};
+
 /**
  * `fetch` to the SFCL API with the signature, the visitor IP (`X-SFCL-Client-Ip` from
  * the caller, see `clientAddressHeaders`, or else from the current request) and the Cloudflare Access
@@ -149,7 +154,10 @@ function isTransientSocketError(error: unknown): boolean {
  * stale keep-alive connections (`UND_ERR_SOCKET` / `ECONNRESET`), re-signing
  * each attempt with a fresh timestamp and nonce.
  */
-export async function backendFetch(url: URL, init: RequestInit = {}): Promise<Response> {
+export async function backendFetch(
+  url: URL,
+  { retry = true, ...init }: BackendRequestInit = {},
+): Promise<Response> {
   const baseHeaders = toRecord(init.headers);
   for (const [name, value] of Object.entries(getCloudflareAccessHeaders())) {
     setHeader(baseHeaders, name, value);
@@ -162,7 +170,7 @@ export async function backendFetch(url: URL, init: RequestInit = {}): Promise<Re
 
   const method = (init.method ?? 'GET').toUpperCase();
   const isIdempotent = method === 'GET' || method === 'HEAD';
-  const maxAttempts = isIdempotent ? 1 + MAX_IDEMPOTENT_RETRIES : 1;
+  const maxAttempts = retry && isIdempotent ? 1 + MAX_IDEMPOTENT_RETRIES : 1;
 
   const key = signingKey();
   if (!key && !warnedUnsigned && process.env.NODE_ENV === 'production') {

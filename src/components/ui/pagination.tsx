@@ -8,6 +8,8 @@ interface PaginationProps {
   pageCount: number;
   onPageChange: (page: number) => void;
   summary?: string;
+  /** `compact` keeps 36px buttons at every width. */
+  size?: 'default' | 'compact';
   className?: string;
 }
 
@@ -34,14 +36,16 @@ function getPageItems(page: number, pageCount: number): PageItem[] {
   return [1, 'ellipsis', page, 'ellipsis', pageCount];
 }
 
-function Pagination({ page, pageCount, onPageChange, summary, className }: PaginationProps) {
+function Pagination({ page, pageCount, onPageChange, summary, size = 'default', className }: PaginationProps) {
   const items = getPageItems(page, pageCount);
-  const buttonBase =
-    'grid size-10 shrink-0 place-items-center rounded-[8px] border border-neutral-50 bg-base-white font-body text-base font-bold text-ink-strong transition-colors hover:bg-cream-dark focus-visible:outline-3 focus-visible:outline-primary-200 disabled:cursor-not-allowed disabled:opacity-50 sm:size-11';
+  const buttonBase = cn(
+    'grid size-9 shrink-0 place-items-center rounded-[8px] border border-neutral-50 bg-base-white font-body text-sm font-bold text-ink-strong transition-colors hover:bg-cream-dark focus-visible:outline-3 focus-visible:outline-primary-200 disabled:cursor-not-allowed disabled:opacity-50',
+    size === 'default' && 'sm:size-11 sm:text-base',
+  );
 
   return (
-    <div className={cn('flex items-center justify-between', className)}>
-      <div className="flex items-center gap-2.5">
+    <div className={cn('flex items-center justify-between gap-2', className)}>
+      <div className="flex min-w-0 items-center gap-1.5 overflow-x-auto sm:gap-2.5">
         <button
           type="button"
           aria-label="Previous page"

@@ -23,6 +23,25 @@ const UUID_SEGMENT = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
  * Only addresses a screen in this app calls. Add an address in the change that adds its
  * screen: anything listed here can be reached by any signed-in staff browser session.
  */
+const ADMIN_USER_DETAIL_PATTERN = new RegExp(`^/api/user/admin/a/${UUID_SEGMENT}$`, 'i');
+const ADMIN_USER_UPDATE_PATTERN = new RegExp(`^/api/user/admin/${UUID_SEGMENT}$`, 'i');
+/**
+ * Upstream flips an admin's status on a GET. The browser must send PATCH, so that following a
+ * link can never change an account; the proxy translates the method.
+ */
+const ADMIN_USER_TOGGLE_PATTERN = new RegExp(`^/api/user/admin/toggle/${UUID_SEGMENT}$`, 'i');
+const ADMIN_LOOKUP_ENDPOINTS = new Set([
+  '/api/user/admin/role/all',
+  '/api/user/admin/permission',
+  '/api/user/business/units',
+  '/api/user/office/branches',
+]);
+const ADMIN_ROLE_ENDPOINT = '/api/user/admin/role';
+const ADMIN_ROLE_DETAIL_PATTERN = new RegExp(`^/api/user/admin/role/${UUID_SEGMENT}$`, 'i');
+const ADMIN_PERMISSION_DETAIL_PATTERN = new RegExp(
+  `^/api/user/admin/permission/${UUID_SEGMENT}$`,
+  'i',
+);
 const ADMIN_SUPPORT_REQUESTS_ENDPOINT = '/api/user/admin/support-requests';
 const ADMIN_SUPPORT_REQUEST_DETAIL_PATTERN = new RegExp(
   `^/api/user/admin/support-requests/${UUID_SEGMENT}$`,
@@ -31,9 +50,10 @@ const ADMIN_SUPPORT_REQUEST_DETAIL_PATTERN = new RegExp(
 const ADMIN_READ_ONLY_REPORT_ENDPOINTS = new Set([
   '/api/user/admin/reports/loans',
   '/api/user/admin/reports/customers',
+  '/api/user/admin/reports/transactions',
 ]);
 const ADMIN_CUSTOMER_TAB_PATTERN = new RegExp(
-  `^/api/user/admin/customers/${UUID_SEGMENT}/(transactions|investments|loans|status-history)$`,
+  `^/api/user/admin/customers/${UUID_SEGMENT}/(transactions|investments|loans|status-history|documents)$`,
   'i',
 );
 const ADMIN_CUSTOMER_STATUS_PATTERN = new RegExp(
@@ -46,6 +66,46 @@ const ADMIN_CUSTOMER_FREEZE_PATTERN = new RegExp(
 );
 const ADMIN_CUSTOMER_UNFREEZE_PATTERN = new RegExp(
   `^/api/user/admin/customers/${UUID_SEGMENT}/unfreeze$`,
+  'i',
+);
+const ADMIN_KYC_CORRECTIONS_ENDPOINT = '/api/user/admin/kyc-corrections';
+const ADMIN_KYC_CORRECTION_DETAIL_PATTERN = new RegExp(
+  `^/api/user/admin/kyc-corrections/${UUID_SEGMENT}$`,
+  'i',
+);
+const ADMIN_KYC_CORRECTION_REQUEST_PATTERN = new RegExp(
+  `^/api/user/admin/kyc-corrections/users/${UUID_SEGMENT}$`,
+  'i',
+);
+const ADMIN_KYC_CORRECTION_DECISION_PATTERN = new RegExp(
+  `^/api/user/admin/kyc-corrections/${UUID_SEGMENT}/(approve|reject)$`,
+  'i',
+);
+const ADMIN_ACCOUNT_CLOSURES_ENDPOINT = '/api/user/admin/account-closures';
+const ADMIN_ACCOUNT_CLOSURE_DETAIL_PATTERN = new RegExp(
+  `^/api/user/admin/account-closures/${UUID_SEGMENT}$`,
+  'i',
+);
+const ADMIN_ACCOUNT_CLOSURE_DECISION_PATTERN = new RegExp(
+  `^/api/user/admin/account-closures/${UUID_SEGMENT}/(recommend|approve|decline)$`,
+  'i',
+);
+const ADMIN_AUDIT_EVENTS_ENDPOINT = '/api/user/admin/audit/events';
+const ADMIN_AUDIT_EVENT_FULL_PATTERN = new RegExp(
+  `^/api/user/admin/audit/events/${UUID_SEGMENT}/full$`,
+  'i',
+);
+const ADMIN_AUDIT_HOLDS_ENDPOINT = '/api/user/admin/audit/holds';
+const ADMIN_AUDIT_HOLD_DETAIL_PATTERN = new RegExp(
+  `^/api/user/admin/audit/holds/${UUID_SEGMENT}$`,
+  'i',
+);
+const ADMIN_AUDIT_HOLD_DECISION_PATTERN = new RegExp(
+  `^/api/user/admin/audit/holds/${UUID_SEGMENT}/(approve|reject)$`,
+  'i',
+);
+const ADMIN_AUDIT_HOLD_RELEASE_PATTERN = new RegExp(
+  `^/api/user/admin/audit/holds/${UUID_SEGMENT}/release$`,
   'i',
 );
 const LOAN_DETAIL_ENDPOINT_PATTERN = new RegExp(`^/api/loans/${UUID_SEGMENT}$`, 'i');
@@ -69,6 +129,17 @@ function isAllowedEndpoint(endpoint: string, method: string): boolean {
     }
     return true;
   }
+  if (method === 'GET' && ADMIN_USER_DETAIL_PATTERN.test(endpoint)) return true;
+  if ((method === 'PATCH' || method === 'DELETE') && ADMIN_USER_UPDATE_PATTERN.test(endpoint)) {
+    return true;
+  }
+  if (method === 'PATCH' && ADMIN_USER_TOGGLE_PATTERN.test(endpoint)) return true;
+  if (method === 'GET' && ADMIN_LOOKUP_ENDPOINTS.has(endpoint)) return true;
+  if (endpoint === ADMIN_ROLE_ENDPOINT) return method === 'POST';
+  if (ADMIN_ROLE_DETAIL_PATTERN.test(endpoint)) {
+    return method === 'GET' || method === 'PATCH' || method === 'DELETE';
+  }
+  if (ADMIN_PERMISSION_DETAIL_PATTERN.test(endpoint)) return method === 'GET' || method === 'PATCH';
   if (endpoint === ADMIN_SUPPORT_REQUESTS_ENDPOINT) return method === 'GET';
   if ((method === 'GET' || method === 'PATCH') && ADMIN_SUPPORT_REQUEST_DETAIL_PATTERN.test(endpoint)) {
     return true;
@@ -76,6 +147,21 @@ function isAllowedEndpoint(endpoint: string, method: string): boolean {
   if (method === 'GET' && ADMIN_READ_ONLY_REPORT_ENDPOINTS.has(endpoint)) return true;
   if (method === 'GET' && ADMIN_CUSTOMER_TAB_PATTERN.test(endpoint)) return true;
   if (method === 'PATCH' && ADMIN_CUSTOMER_STATUS_PATTERN.test(endpoint)) return true;
+  if (method === 'GET' && endpoint === ADMIN_KYC_CORRECTIONS_ENDPOINT) return true;
+  if (method === 'GET' && ADMIN_KYC_CORRECTION_DETAIL_PATTERN.test(endpoint)) return true;
+  if (method === 'POST' && ADMIN_KYC_CORRECTION_REQUEST_PATTERN.test(endpoint)) return true;
+  if (method === 'POST' && ADMIN_KYC_CORRECTION_DECISION_PATTERN.test(endpoint)) return true;
+  if (method === 'GET' && endpoint === ADMIN_ACCOUNT_CLOSURES_ENDPOINT) return true;
+  if (method === 'GET' && ADMIN_ACCOUNT_CLOSURE_DETAIL_PATTERN.test(endpoint)) return true;
+  if (method === 'POST' && ADMIN_ACCOUNT_CLOSURE_DECISION_PATTERN.test(endpoint)) return true;
+  if (method === 'GET' && endpoint === ADMIN_AUDIT_EVENTS_ENDPOINT) return true;
+  if (method === 'GET' && ADMIN_AUDIT_EVENT_FULL_PATTERN.test(endpoint)) return true;
+  if ((method === 'GET' || method === 'POST') && endpoint === ADMIN_AUDIT_HOLDS_ENDPOINT) {
+    return true;
+  }
+  if (method === 'GET' && ADMIN_AUDIT_HOLD_DETAIL_PATTERN.test(endpoint)) return true;
+  if (method === 'POST' && ADMIN_AUDIT_HOLD_DECISION_PATTERN.test(endpoint)) return true;
+  if (method === 'PATCH' && ADMIN_AUDIT_HOLD_RELEASE_PATTERN.test(endpoint)) return true;
   if (method === 'POST' && ADMIN_CUSTOMER_FREEZE_PATTERN.test(endpoint)) return true;
   if (method === 'POST' && ADMIN_CUSTOMER_UNFREEZE_PATTERN.test(endpoint)) return true;
   if (method === 'GET' && LOAN_DETAIL_ENDPOINT_PATTERN.test(endpoint)) return true;
@@ -124,12 +210,16 @@ async function proxy(request: Request, context: { params: Promise<{ path: string
     headers.set(name, value);
   }
 
+  const isAdminToggle = ADMIN_USER_TOGGLE_PATTERN.test(endpoint);
+
   let upstream: Response;
   try {
     upstream = await authenticatedServerFetch(targetPath, {
-      method,
+      method: isAdminToggle ? 'GET' : method,
+      // This GET flips the status, so repeating it would undo the change.
+      ...(isAdminToggle ? { retry: false } : {}),
       headers,
-      ...(body ? { body } : {}),
+      ...(body && !isAdminToggle ? { body } : {}),
     });
   } catch {
     return Response.json(

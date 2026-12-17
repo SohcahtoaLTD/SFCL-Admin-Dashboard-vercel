@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { User } from 'lucide-react';
-import { EmptyState } from '@/components/ui/empty-state';
+import { EmptyState, EmptyStateIllustration } from '@/components/ui/empty-state';
 import { Pagination } from '@/components/ui/pagination';
 import { cn } from '@/lib/utils';
 import {
@@ -76,6 +76,7 @@ function RecentTransactionsTable({ transactions }: { transactions: Transaction[]
     <>
       {visibleRows.length === 0 ? (
         <EmptyState
+          illustration={<EmptyStateIllustration variant="transactions" />}
           heading="No recent transactions"
           description="Recent customer transactions will appear here."
           className="py-10"

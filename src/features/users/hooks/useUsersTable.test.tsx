@@ -3,8 +3,11 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as usersClient from '../actions/users.client';
 import type { AdminUser, CustomerOverviewSummary } from '../types/user';
+import type { ReactNode } from 'react';
+import { ReportingYearProvider } from '@/hooks/useReportingYear';
 import { useUsersTable } from './useUsersTable';
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock('../actions/users.client', () => ({
   fetchAllCustomersClient: vi.fn(),
   fetchCustomerOverviewClient: vi.fn(),
@@ -102,5 +105,48 @@ describe('useUsersTable', () => {
       expect(result.current.isLoading).toBe(false);
     });
     expect(result.current.isTruncated).toBe(true);
+  });
+});
+
+describe('useUsersTable loading', () => {
+  it('requests the overview without waiting for the customer pages', () => {
+    vi.mocked(usersClient.fetchAllCustomersClient).mockReturnValue(new Promise(() => {}));
+    vi.mocked(usersClient.fetchCustomerOverviewClient).mockReturnValue(new Promise(() => {}));
+
+    const view = renderHook(() => useUsersTable({ isLiveApi: true }));
+
+    expect(usersClient.fetchCustomerOverviewClient).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  it('lists frozen accounts from any year, while other tabs keep the reporting year', async () => {
+    const year = new Date().getFullYear();
+    const thisYearFrozen = {
+      ...makeUser(1, 'active'),
+      isFrozen: true,
+      joinedDate: `${year}-01-02T09:00:00Z`,
+    };
+    const lastYearFrozen = {
+      ...makeUser(2, 'active'),
+      isFrozen: true,
+      joinedDate: `${year - 1}-03-04T09:00:00Z`,
+    };
+    const lastYearActive = { ...makeUser(3, 'active'), joinedDate: `${year - 1}-03-04T09:00:00Z` };
+    vi.mocked(usersClient.fetchAllCustomersClient).mockResolvedValue({
+      items: [thisYearFrozen, lastYearFrozen, lastYearActive],
+      truncated: false,
+    });
+    vi.mocked(usersClient.fetchCustomerOverviewClient).mockResolvedValue(OVERVIEW);
+
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <ReportingYearProvider initialYear={year}>{children}</ReportingYearProvider>
+    );
+    const { result } = renderHook(() => useUsersTable({ isLiveApi: true }), { wrapper });
+
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+    expect(result.current.rows.map((user) => user.id)).toEqual(['usr_1']);
+
+    act(() => result.current.setStatus('frozen'));
+    expect(result.current.rows.map((user) => user.id)).toEqual(['usr_1', 'usr_2']);
   });
 });

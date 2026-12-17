@@ -7,6 +7,7 @@ import type {
   CustomerProfile,
   CustomerStatusHistoryItem,
   CustomerTabPage,
+  KycCorrectionRecord,
   PaginatedCustomers,
 } from '../types/user';
 import {
@@ -21,6 +22,7 @@ import {
   parseCustomerStatusHistoryResponse,
   parseCustomerTransactionsTabResponse,
   parseCustomersResponse,
+  parseKycCorrectionsListResponse,
 } from '../mappers';
 import type { Investment } from '@/features/investments';
 import type { Loan } from '@/features/loans';
@@ -279,7 +281,40 @@ export async function getCustomerProfile(id: string): Promise<CustomerProfile | 
   } catch {
     throw new Error('Unable to load customer profile. Please try again.');
   }
-  if (response.status === 404) return null;
+  if (response.status === 404) {
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.toLowerCase().includes('application/json')) {
+      throw new Error('Unable to load customer profile. Please try again.');
+    }
+    try {
+      const maxFallbackPages = 5;
+      let fallbackUser: AdminUser | undefined;
+      for (let page = 1; page <= maxFallbackPages; page += 1) {
+        const list = await getCustomers({ page, per_page: 100 });
+        fallbackUser = list.data.find((candidate) => candidate.id === id);
+        if (fallbackUser || page >= list.meta.lastPage) break;
+      }
+      if (fallbackUser) {
+        return {
+          user: fallbackUser,
+          customerRef: fallbackUser.customerRef || '—',
+          accountNumber: '—',
+          address: fallbackUser.address ?? null,
+          bvnVerified: fallbackUser.bvnVerified ?? false,
+          lastLogin: fallbackUser.lastLogin || fallbackUser.joinedDate,
+          accountBalance: fallbackUser.walletBalance ?? 0,
+          investmentPortfolio: { total: 0, activeCount: 0, totalCount: 0 },
+          loans: { total: 0, activeCount: 0, totalCount: 0 },
+          lease: { total: 0, activeCount: 0, totalCount: 0 },
+          transactionsCount: 0,
+          transactionsVolume: 0,
+        };
+      }
+    } catch {
+      // Fall through to 404 if fallback list lookup also fails.
+    }
+    return null;
+  }
   if (!response.ok) {
     throw new Error('Unable to load customer profile. Please try again.');
   }
@@ -367,6 +402,80 @@ export async function getCustomerStatusHistory(id: string): Promise<CustomerStat
     if (!response.ok) return [];
     const payload: unknown = await response.json();
     return parseCustomerStatusHistoryResponse(payload);
+  } catch {
+    return [];
+  }
+}
+
+/** Most customer profiles looked up to name the pending-corrections queue on one page load. */
+export const MAX_CORRECTION_NAME_LOOKUPS = 20;
+const CORRECTION_NAME_LOOKUP_CONCURRENCY = 4;
+
+async function getCustomerDisplayName(id: string): Promise<string | null> {
+  try {
+    const response = await authenticatedServerFetch(
+      `/api/user/admin/customers/${encodeURIComponent(id)}`,
+    );
+    if (!response.ok) return null;
+    const name = parseCustomerDetailResponse(await response.json()).user.name;
+    return name && name !== 'N/A' ? name : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The corrections list carries only the customer's id, so look up the names here
+ * (capped, a few at a time) for the approver. Rows left unnamed show a short id.
+ */
+async function attachCustomerNames(
+  records: KycCorrectionRecord[],
+): Promise<KycCorrectionRecord[]> {
+  const ids = Array.from(
+    new Set(records.filter((r) => !r.customerName && r.userId).map((r) => r.userId)),
+  ).slice(0, MAX_CORRECTION_NAME_LOOKUPS);
+  if (ids.length === 0) return records;
+
+  const names = new Map<string, string>();
+  let next = 0;
+  const worker = async () => {
+    while (next < ids.length) {
+      const id = ids[next++];
+      const name = await getCustomerDisplayName(id);
+      if (name) names.set(id, name);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(CORRECTION_NAME_LOOKUP_CONCURRENCY, ids.length) }, worker),
+  );
+  return records.map((r) =>
+    r.customerName || !names.has(r.userId) ? r : { ...r, customerName: names.get(r.userId) },
+  );
+}
+
+export async function getPendingKycCorrections(): Promise<KycCorrectionRecord[]> {
+  if (!isLiveUsersApi()) return [];
+  try {
+    const response = await authenticatedServerFetch(
+      '/api/user/admin/kyc-corrections?status=PENDING',
+    );
+    if (!response.ok) return [];
+    const payload: unknown = await response.json();
+    return await attachCustomerNames(parseKycCorrectionsListResponse(payload));
+  } catch {
+    return [];
+  }
+}
+
+export async function getCustomerKycCorrections(id: string): Promise<KycCorrectionRecord[]> {
+  if (!isLiveUsersApi()) return [];
+  try {
+    const response = await authenticatedServerFetch(
+      `/api/user/admin/kyc-corrections?user_id=${encodeURIComponent(id)}`,
+    );
+    if (!response.ok) return [];
+    const payload: unknown = await response.json();
+    return parseKycCorrectionsListResponse(payload);
   } catch {
     return [];
   }

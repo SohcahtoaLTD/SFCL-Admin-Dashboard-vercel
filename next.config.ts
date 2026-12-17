@@ -46,6 +46,14 @@ const apiHeaders = [
   },
 ];
 
+/**
+ * Files in `public/` are not content-hashed and otherwise revalidate on every
+ * use. `private` keeps them out of shared caches in front of the access gate.
+ */
+const publicAssetHeaders = [
+  { key: 'Cache-Control', value: 'private, max-age=3600, stale-while-revalidate=86400' },
+];
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   cacheComponents: true,
@@ -62,6 +70,7 @@ const nextConfig: NextConfig = {
     return [
       { source: '/:path*', headers: securityHeaders },
       { source: '/api/:path*', headers: apiHeaders },
+      { source: '/:file([^/]+\\.(?:svg|lottie))', headers: publicAssetHeaders },
     ];
   },
 };

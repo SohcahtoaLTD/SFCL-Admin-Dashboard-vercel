@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useReportingYear } from '@/hooks/useReportingYear';
 import { fetchAllTransactionsClient, fetchTransactionsClient } from '../actions/transactions.client';
 import { DEFAULT_TRANSACTIONS_PER_PAGE, dateRangeToApiDates } from '../mappers';
 import { DEFAULT_TRANSACTION_FILTERS, matchesDateRange, type TransactionFilters } from '../types/filters';
@@ -33,13 +34,17 @@ export function buildServerParams({
   category,
   status,
   filters,
+  defaultDateRange,
 }: {
   page: number;
   category: CategoryFilter;
   status: StatusFilter;
   filters: TransactionFilters;
+  defaultDateRange?: { startDate: string; endDate: string };
 }): TransactionListParams {
-  const { startDate, endDate } = dateRangeToApiDates(filters);
+  const localDates = dateRangeToApiDates(filters);
+  const startDate = localDates.startDate ?? defaultDateRange?.startDate;
+  const endDate = localDates.endDate ?? defaultDateRange?.endDate;
 
   return {
     page,
@@ -57,6 +62,12 @@ export function useTransactionsTable({
   mockTransactions,
   isLiveApi = false,
 }: UseTransactionsTableOptions) {
+  const { startDate: yearStartDate, endDate: yearEndDate, hasProvider: hasYearProvider } =
+    useReportingYear();
+  const defaultDateRange = useMemo(
+    () => (hasYearProvider ? { startDate: yearStartDate, endDate: yearEndDate } : undefined),
+    [hasYearProvider, yearStartDate, yearEndDate],
+  );
   const [category, setCategory] = useState<CategoryFilter>('all');
   const [status, setStatus] = useState<StatusFilter>('all');
   const [search, setSearch] = useState('');
@@ -83,14 +94,23 @@ export function useTransactionsTable({
 
   // Reset to page 1 whenever the active filters change. Adjusting state
   // during render (rather than in a useEffect) avoids an extra render pass.
-  const [appliedFilters, setAppliedFilters] = useState({ category, status, search, filters });
+  const [appliedFilters, setAppliedFilters] = useState({
+    category,
+    status,
+    search,
+    filters,
+    yearStartDate,
+    yearEndDate,
+  });
   if (
     appliedFilters.category !== category ||
     appliedFilters.status !== status ||
     appliedFilters.search !== search ||
-    appliedFilters.filters !== filters
+    appliedFilters.filters !== filters ||
+    appliedFilters.yearStartDate !== yearStartDate ||
+    appliedFilters.yearEndDate !== yearEndDate
   ) {
-    setAppliedFilters({ category, status, search, filters });
+    setAppliedFilters({ category, status, search, filters, yearStartDate, yearEndDate });
     setPage(1);
   }
 
@@ -104,7 +124,9 @@ export function useTransactionsTable({
     filters.riskMin !== '' ||
     filters.riskMax !== '';
   const isLiveClientFiltered = isLiveApi && hasClientOnlyFilters;
-  const { startDate: serverStartDate, endDate: serverEndDate } = dateRangeToApiDates(filters);
+  const localDates = dateRangeToApiDates(filters);
+  const serverStartDate = localDates.startDate ?? defaultDateRange?.startDate;
+  const serverEndDate = localDates.endDate ?? defaultDateRange?.endDate;
   const clientFilterPoolKey = `${category}:${status}:${serverStartDate ?? ''}:${serverEndDate ?? ''}:${retryNonce}`;
 
   useEffect(() => {
@@ -117,7 +139,7 @@ export function useTransactionsTable({
     isInitialMount.current = false;
 
     const controller = new AbortController();
-    const params = buildServerParams({ page, category, status, filters });
+    const params = buildServerParams({ page, category, status, filters, defaultDateRange });
 
     setIsLoading(true);
     setError(null);
@@ -142,7 +164,7 @@ export function useTransactionsTable({
     return () => {
       controller.abort();
     };
-  }, [isLiveApi, isLiveClientFiltered, page, category, status, filters, retryNonce]);
+  }, [isLiveApi, isLiveClientFiltered, page, category, status, filters, defaultDateRange, retryNonce]);
 
   useEffect(() => {
     if (!isLiveClientFiltered) return;
@@ -150,7 +172,7 @@ export function useTransactionsTable({
 
     isInitialMount.current = false;
     const controller = new AbortController();
-    const serverParams = buildServerParams({ page: 1, category, status, filters });
+    const serverParams = buildServerParams({ page: 1, category, status, filters, defaultDateRange });
 
     fetchAllTransactionsClient(
       {
@@ -182,7 +204,15 @@ export function useTransactionsTable({
     return () => {
       controller.abort();
     };
-  }, [isLiveClientFiltered, clientFilterPool.key, clientFilterPoolKey, category, status, filters]);
+  }, [
+    isLiveClientFiltered,
+    clientFilterPool.key,
+    clientFilterPoolKey,
+    category,
+    status,
+    filters,
+    defaultDateRange,
+  ]);
 
   const retry = useCallback(() => {
     setRetryNonce((value) => value + 1);

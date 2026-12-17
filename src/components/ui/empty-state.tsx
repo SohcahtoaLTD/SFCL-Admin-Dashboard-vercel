@@ -1,6 +1,42 @@
 import * as React from 'react';
+import Image from 'next/image';
 import { cva } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
+
+const ADMIN_EMPTY_STATE_ILLUSTRATION = {
+  src: '/admin-empty-state.svg',
+  width: 328,
+  height: 201,
+  className: 'h-auto w-full max-w-70',
+} as const;
+
+const EMPTY_STATE_ILLUSTRATIONS = {
+  transactions: ADMIN_EMPTY_STATE_ILLUSTRATION,
+  investments: ADMIN_EMPTY_STATE_ILLUSTRATION,
+  loans: ADMIN_EMPTY_STATE_ILLUSTRATION,
+  search: ADMIN_EMPTY_STATE_ILLUSTRATION,
+} as const;
+
+export type EmptyStateIllustrationVariant = keyof typeof EMPTY_STATE_ILLUSTRATIONS;
+
+function EmptyStateIllustration({
+  variant = 'transactions',
+  className,
+}: {
+  variant?: EmptyStateIllustrationVariant;
+  className?: string;
+}) {
+  const asset = EMPTY_STATE_ILLUSTRATIONS[variant];
+  return (
+    <Image
+      src={asset.src}
+      alt=""
+      width={asset.width}
+      height={asset.height}
+      className={cn(asset.className, className)}
+    />
+  );
+}
 
 const emptyStateVariants = cva(
   'flex w-full min-w-0 flex-col items-center justify-center text-center',
@@ -108,5 +144,5 @@ function EmptyState({
   );
 }
 
-export { EmptyState, emptyStateActionVariants };
+export { EmptyState, EmptyStateIllustration, emptyStateActionVariants };
 export { ErrorState, type ErrorStateProps } from './error-state';

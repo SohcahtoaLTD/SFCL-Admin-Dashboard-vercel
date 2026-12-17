@@ -42,17 +42,9 @@ function ResetPasswordView() {
     <div className="flex w-full flex-col items-start self-stretch">
       <div className="flex w-full max-w-[510px] flex-col items-start gap-[10px] rounded-[20px] border border-neutral-50 bg-cream">
         <div className="flex w-full flex-col items-start gap-[30px] p-[30px]">
-          <Button
-            asChild
-            variant="outline"
-            size="icon"
-            aria-label="Go back"
-            className="h-[44px] min-w-[44px] items-center justify-center gap-[12px] rounded-[296px] border-0 bg-glass-cream px-[2px] py-0 shadow-diffuse hover:bg-neutral-50"
-          >
-            <Link href="/login" className="flex h-[44px] w-[44px] items-center justify-center rounded-[296px]">
-              <ArrowLeft variant="Linear" className="size-6 text-ink-strong" aria-hidden="true" />
-            </Link>
-          </Button>
+          <Link href="/login" aria-label="Go back" className="back-button size-11 shrink-0">
+            <ArrowLeft size={24} variant="Linear" color="currentColor" aria-hidden="true" />
+          </Link>
 
           <div className="flex w-full flex-col gap-[10px]">
             <h1 className="font-display text-[30px] leading-[120%] font-[800] tracking-[-0.45px] text-ink-strong">

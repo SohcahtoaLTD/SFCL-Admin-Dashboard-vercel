@@ -7,6 +7,7 @@ import type {
   LeaseApplicantType,
   Loan,
   LoanApplicationDetails,
+  LoanApplicationDocument,
   LoanBusinessDetails,
   LoanCategorySummary,
   LoanDetailsKind,
@@ -214,6 +215,47 @@ export function parseLoanApplicationDetails(raw: unknown): LoanApplicationDetail
   };
 }
 
+function readSafeHttpUrl(record: Record<string, unknown>, key: string): string | null {
+  const value = readOptionalString(record, key);
+  if (!value) return null;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function parseLoanApplicationDocuments(raw: unknown): LoanApplicationDocument[] {
+  if (!Array.isArray(raw)) return [];
+
+  return raw
+    .filter(isRecord)
+    .filter((item) => item.deletedAt == null)
+    .map((item, idx) => {
+      const viewUrl = readSafeHttpUrl(item, 'viewUrl');
+      const downloadUrl = readSafeHttpUrl(item, 'downloadUrl');
+      const uploadedRaw =
+        (viewUrl || downloadUrl)
+          ? readOptionalString(item, 'updatedAt') ?? readOptionalString(item, 'createdAt')
+          : null;
+
+      return {
+        id: readOptionalString(item, 'id') ?? `loan-doc-${idx}`,
+        documentName: readOptionalString(item, 'documentName') ?? `Document ${idx + 1}`,
+        documentStatus: readOptionalString(item, 'documentStatus'),
+        required: item.required === true,
+        fileName: readOptionalString(item, 'fileName'),
+        uploadedAt: uploadedRaw ? formatLoanDate(uploadedRaw) : null,
+        viewUrl,
+        downloadUrl,
+      };
+    });
+}
+
 /** Maps a `GET /api/loans` item DTO to the UI `Loan` model. */
 export function mapLoanDto(dto: LoanDto): Loan {
   const firstName = dto.customer?.firstName?.trim() ?? '';
@@ -249,6 +291,12 @@ export function mapLoanDto(dto: LoanDto): Loan {
     status: normalizeLoanStatus(dto.status),
     requested: formatLoanDate(dto.createdAt),
     ...(dto.details !== undefined ? { details: parseLoanApplicationDetails(dto.details) } : {}),
+    ...(Array.isArray(dto.requiredLoanApplicationDocument)
+      ? { applicationDocuments: parseLoanApplicationDocuments(dto.requiredLoanApplicationDocument) }
+      : {}),
+    ...(dto.documentLinksExpireAt !== undefined
+      ? { documentLinksExpireAt: dto.documentLinksExpireAt ?? null }
+      : {}),
   };
 }
 
