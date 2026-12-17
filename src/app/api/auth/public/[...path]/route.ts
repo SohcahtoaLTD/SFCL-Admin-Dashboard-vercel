@@ -18,7 +18,12 @@ import { payloadTooLargeResponse, readTextBodyWithLimit } from '@/lib/server/req
  * Only the listed endpoints are relayed; the response is passed back unchanged,
  * exactly as the browser received it before.
  */
-const RELAYED_ENDPOINTS = new Set(['forgot/password', 'token/verify', 'password/new/create']);
+const RELAYED_ENDPOINTS = new Set([
+  'forgot/password',
+  'token/verify',
+  'password/new/create',
+  'password/first-set',
+]);
 
 /** Response headers the browser relies on (`Retry-After` drives the rate-limit message). */
 const PASSED_RESPONSE_HEADERS = ['content-type', 'retry-after'];

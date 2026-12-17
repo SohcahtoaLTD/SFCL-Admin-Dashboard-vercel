@@ -9,22 +9,28 @@ import {
   buildCustomersQueryString,
   parseAdminUsersResponse,
   parseCustomerInvestmentsTabResponse,
+  parseCustomerKycDocumentsResponse,
   parseCustomerLoansTabResponse,
   parseCustomerOverviewReportResponse,
   parseCustomerStatusHistoryResponse,
   parseCustomerTransactionsTabResponse,
   parseCustomersResponse,
   parseFreezeCustomerResponse,
+  parseKycCorrectionResponse,
+  parseKycCorrectionsListResponse,
   parseUnfreezeCustomerResponse,
 } from '../mappers';
 import type {
   AdminUser,
   CustomerFreezeReasonCode,
+  CustomerKycDocumentsResult,
   CustomerListParams,
   CustomerOverviewSummary,
   CustomerStatusHistoryItem,
   CustomerTabPage,
   FreezeCustomerResult,
+  KycCorrectionPayload,
+  KycCorrectionRecord,
   PaginatedCustomers,
   UnfreezeCustomerResult,
 } from '../types/user';
@@ -34,7 +40,6 @@ const BFF_ADMIN_USERS_PATH = '/api/authenticated/api/user/admin';
 const BFF_CUSTOMERS_REPORT_PATH = '/api/authenticated/api/user/admin/reports/customers';
 
 function safeClientErrorMessage(status: number, resource: string): string {
-  if (status === 401) return 'Your session has expired. Please sign in again.';
   if (status === 403) return `You do not have permission to view ${resource}.`;
   return `Unable to load ${resource}. Please try again.`;
 }
@@ -411,7 +416,7 @@ export async function unfreezeCustomerClient(
     const { message, code } = await extractBackendError(response);
     if (response.status === 403) {
       throw new CustomerStatusActionError(
-        message || 'Only a super admin can unfreeze an account.',
+        message || 'You do not have permission to unfreeze this account.',
         response.status,
         code,
       );
@@ -455,4 +460,248 @@ export async function fetchCustomerStatusHistoryClient(
   }
   const payload: unknown = await response.json();
   return parseCustomerStatusHistoryResponse(payload);
+}
+
+/** Fetches a customer's uploaded KYC documents with presigned view/download links (`GET /api/user/admin/customers/:id/documents`). */
+export async function fetchCustomerDocumentsClient(
+  customerId: string,
+  signal?: AbortSignal,
+): Promise<CustomerKycDocumentsResult> {
+  const response = await fetch(
+    `/api/authenticated/api/user/admin/customers/${encodeURIComponent(customerId)}/documents`,
+    { method: 'GET', headers: { Accept: 'application/json' }, cache: 'no-store', signal },
+  );
+  if (!response.ok) {
+    if (response.status === 401) notifyAuthenticationFailure();
+    throw new Error(safeClientErrorMessage(response.status, 'KYC documents'));
+  }
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error('Unable to load KYC documents. Please try again.');
+  }
+  return parseCustomerKycDocumentsResponse(payload);
+}
+
+/** Submits a KYC correction request (`POST /api/user/admin/kyc-corrections/users/:userId`). */
+export async function requestKycCorrectionClient(
+  customerId: string,
+  body: KycCorrectionPayload,
+): Promise<KycCorrectionRecord> {
+  const response = await fetch(
+    `/api/authenticated/api/user/admin/kyc-corrections/users/${encodeURIComponent(customerId)}`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+    },
+  );
+
+  if (!response.ok) {
+    if (response.status === 401) notifyAuthenticationFailure();
+    const { message, code } = await extractBackendError(response);
+    if (response.status === 403) {
+      throw new CustomerStatusActionError(
+        message || 'You do not have permission to request KYC corrections.',
+        response.status,
+        code,
+      );
+    }
+    if (response.status === 409) {
+      throw new CustomerStatusActionError(
+        message ||
+          'This correction could not be requested because a pending request exists, a field is locked after BVN validation, or the correction limit was reached.',
+        response.status,
+        code,
+      );
+    }
+    throw new CustomerStatusActionError(
+      message || 'Unable to submit KYC correction request. Please try again.',
+      response.status,
+      code,
+    );
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new CustomerStatusActionError(
+      'Unable to submit KYC correction request. Please try again.',
+      response.status,
+    );
+  }
+
+  return parseKycCorrectionResponse(payload);
+}
+
+/** Fetches the pending KYC corrections queue (`GET /api/user/admin/kyc-corrections?status=PENDING`). */
+export async function fetchPendingKycCorrectionsClient(
+  signal?: AbortSignal,
+): Promise<KycCorrectionRecord[]> {
+  const response = await fetch(
+    '/api/authenticated/api/user/admin/kyc-corrections?status=PENDING',
+    {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+      signal,
+    },
+  );
+
+  if (!response.ok) {
+    if (response.status === 401) notifyAuthenticationFailure();
+    const { message } = await extractBackendError(response);
+    throw new Error(message || safeClientErrorMessage(response.status, 'KYC corrections'));
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error('Unable to load KYC corrections. Please try again.');
+  }
+
+  return parseKycCorrectionsListResponse(payload);
+}
+
+/** Fetches a customer's KYC correction history (`GET /api/user/admin/kyc-corrections?user_id=<uuid>`). */
+export async function fetchCustomerKycCorrectionsClient(
+  customerId: string,
+  signal?: AbortSignal,
+): Promise<KycCorrectionRecord[]> {
+  const response = await fetch(
+    `/api/authenticated/api/user/admin/kyc-corrections?user_id=${encodeURIComponent(customerId)}`,
+    {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+      signal,
+    },
+  );
+
+  if (!response.ok) {
+    if (response.status === 401) notifyAuthenticationFailure();
+    const { message } = await extractBackendError(response);
+    throw new Error(message || safeClientErrorMessage(response.status, 'correction history'));
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error('Unable to load correction history. Please try again.');
+  }
+
+  return parseKycCorrectionsListResponse(payload);
+}
+
+/** Approves and applies a pending KYC correction (`POST /api/user/admin/kyc-corrections/:id/approve`). */
+export async function approveKycCorrectionClient(
+  correctionId: string,
+  note?: string,
+): Promise<KycCorrectionRecord> {
+  const trimmedNote = note?.trim();
+  const response = await fetch(
+    `/api/authenticated/api/user/admin/kyc-corrections/${encodeURIComponent(correctionId)}/approve`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(trimmedNote ? { note: trimmedNote } : {}),
+      cache: 'no-store',
+    },
+  );
+
+  if (!response.ok) {
+    if (response.status === 401) notifyAuthenticationFailure();
+    const { message, code } = await extractBackendError(response);
+    if (response.status === 403) {
+      throw new CustomerStatusActionError(
+        message || 'You cannot approve your own request or you lack approval permission.',
+        response.status,
+        code,
+      );
+    }
+    if (response.status === 409) {
+      throw new CustomerStatusActionError(
+        message ||
+          'This correction could not be applied because the customer profile changed or is no longer eligible.',
+        response.status,
+        code,
+      );
+    }
+    throw new CustomerStatusActionError(
+      message || 'Unable to approve KYC correction. Please try again.',
+      response.status,
+      code,
+    );
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new CustomerStatusActionError(
+      'Unable to approve KYC correction. Please try again.',
+      response.status,
+    );
+  }
+
+  return parseKycCorrectionResponse(payload);
+}
+
+/** Rejects or withdraws a pending KYC correction (`POST /api/user/admin/kyc-corrections/:id/reject`). */
+export async function rejectKycCorrectionClient(
+  correctionId: string,
+  note: string,
+): Promise<KycCorrectionRecord> {
+  const response = await fetch(
+    `/api/authenticated/api/user/admin/kyc-corrections/${encodeURIComponent(correctionId)}/reject`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ note: note.trim() }),
+      cache: 'no-store',
+    },
+  );
+
+  if (!response.ok) {
+    if (response.status === 401) notifyAuthenticationFailure();
+    const { message, code } = await extractBackendError(response);
+    if (response.status === 403) {
+      throw new CustomerStatusActionError(
+        message || 'You do not have permission to reject this KYC correction.',
+        response.status,
+        code,
+      );
+    }
+    throw new CustomerStatusActionError(
+      message || 'Unable to reject KYC correction. Please try again.',
+      response.status,
+      code,
+    );
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new CustomerStatusActionError(
+      'Unable to reject KYC correction. Please try again.',
+      response.status,
+    );
+  }
+
+  return parseKycCorrectionResponse(payload);
 }

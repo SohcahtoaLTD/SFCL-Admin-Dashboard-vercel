@@ -8,7 +8,11 @@ import { cn } from '@/lib/utils';
 import { AvatarInitials } from '@/components/ui/avatar-initials';
 import { Button } from '@/components/ui/button';
 import { CategoryTabs, type CategoryTab } from '@/components/ui/category-tabs';
-import { EmptyState, emptyStateActionVariants } from '@/components/ui/empty-state';
+import {
+  EmptyState,
+  EmptyStateIllustration,
+  emptyStateActionVariants,
+} from '@/components/ui/empty-state';
 import { CollectionLimitNotice } from '@/components/ui/collection-limit-notice';
 import { ErrorState } from '@/components/ui/error-state';
 import { Pagination } from '@/components/ui/pagination';
@@ -70,6 +74,7 @@ const STATUS_OPTIONS: readonly { label: string; value: LoanStatusFilter }[] = [
   { label: 'Approved', value: 'APPROVED' },
   { label: 'Active', value: 'DISBURSED' },
   { label: 'Declined', value: 'REJECTED' },
+  { label: 'Withdrawn', value: 'WITHDRAWN' },
   { label: 'Matured', value: 'CLOSED' },
 ];
 
@@ -251,19 +256,23 @@ function StatementRequestRowsSkeleton({ rows = 6 }: { rows?: number }) {
 export interface LoansViewProps {
   initialData: PaginatedLoans;
   initialSummary: LoanSummary;
+  hasInitialSummary?: boolean;
   initialError?: string | null;
   mockLoans?: Loan[];
   isLiveApi?: boolean;
   initialViewMode?: 'applications' | 'statement-requests';
+  initialStatus?: LoanStatusFilter;
 }
 
 function LoansView({
   initialData,
   initialSummary,
+  hasInitialSummary,
   initialError = null,
   mockLoans,
   isLiveApi = false,
   initialViewMode = 'applications',
+  initialStatus = 'all',
 }: LoansViewProps) {
   const {
     category,
@@ -292,9 +301,11 @@ function LoansView({
   } = useLoansTable({
     initialData,
     initialSummary,
+    hasInitialSummary,
     initialError,
     mockLoans: isLiveApi ? undefined : mockLoans,
     isLiveApi,
+    initialStatus,
   });
 
   const [viewMode, setViewMode] = useState<'applications' | 'statement-requests'>(initialViewMode);
@@ -413,8 +424,8 @@ function LoansView({
         />
 
         {showToolbar && (
-          <div className="flex flex-col gap-3 border-b border-neutral-25 px-5 py-4 md:flex-row md:items-center md:justify-between">
-            <div role="group" aria-label="Loan status" className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-col gap-3 border-b border-neutral-25 px-5 py-4 xl:flex-row xl:items-center xl:justify-between">
+            <div role="group" aria-label="Loan status" className="flex flex-wrap items-center gap-2">
               {STATUS_OPTIONS.map((option) => {
                 const isActive = viewMode === 'applications' && status === option.value;
                 return (
@@ -427,7 +438,7 @@ function LoansView({
                     }}
                     aria-pressed={isActive}
                     className={cn(
-                      'h-[30px] shrink-0 rounded-full border px-5 py-1 font-body text-[11px] font-bold leading-[140%] transition-colors',
+                      'h-[30px] shrink-0 rounded-full border px-3.5 py-1 font-body text-[11px] font-bold leading-[140%] transition-colors',
                       isActive
                         ? 'border-ink-strong bg-ink-strong text-base-white'
                         : 'border-neutral-50 bg-base-white text-ink-strong hover:bg-cream-dark',
@@ -442,7 +453,7 @@ function LoansView({
                 onClick={() => setViewMode('statement-requests')}
                 aria-pressed={viewMode === 'statement-requests'}
                 className={cn(
-                  'inline-flex h-[30px] shrink-0 items-center rounded-full border px-5 py-1 font-body text-[11px] font-bold leading-[140%] transition-colors',
+                  'inline-flex h-[30px] shrink-0 items-center rounded-full border px-3.5 py-1 font-body text-[11px] font-bold leading-[140%] transition-colors',
                   viewMode === 'statement-requests'
                     ? 'border-ink-strong bg-ink-strong text-base-white'
                     : 'border-neutral-50 bg-base-white text-ink-strong hover:bg-cream-dark',
@@ -463,8 +474,8 @@ function LoansView({
                 <span className="sr-only">, {pendingStatementCount} pending</span>
               </button>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex h-10 w-full min-w-0 items-center gap-2.5 rounded-full border border-neutral-25 bg-base-white px-3.5 focus-within:outline-3 focus-within:outline-primary-200 sm:w-[17rem] lg:w-[18rem]">
+            <div className="flex flex-wrap items-center gap-2 xl:shrink-0 xl:flex-nowrap">
+              <label className="flex h-10 w-full min-w-0 items-center gap-2.5 rounded-full border border-neutral-25 bg-base-white px-3.5 focus-within:outline-3 focus-within:outline-primary-200 sm:w-48 2xl:w-56">
                 <span className="sr-only">
                   {viewMode === 'statement-requests' ? 'Search statement requests' : 'Search loans'}
                 </span>
@@ -530,6 +541,7 @@ function LoansView({
             ) : !isLoading && visibleRows.length === 0 ? (
               hasActiveFilters ? (
                 <EmptyState
+                  illustration={<EmptyStateIllustration variant="search" />}
                   heading="No matching loans"
                   description="Try adjusting your search or clearing your category and status filters."
                   actions={
@@ -550,6 +562,7 @@ function LoansView({
                 />
               ) : (
                 <EmptyState
+                  illustration={<EmptyStateIllustration variant="loans" />}
                   heading="No loan applications yet"
                   description="New customer loan applications will appear here once submitted."
                   className="min-h-[360px] px-6 py-14"
@@ -557,7 +570,7 @@ function LoansView({
               )
             ) : (
               <>
-                <div className="max-h-[420px] overflow-auto scrollbar-thin">
+                <div className="max-h-[420px] w-full overflow-auto overscroll-x-contain pr-2 pb-3 scrollbar-thin">
                   <table className="w-full min-w-[1040px] table-fixed border-collapse">
                     <colgroup>
                       <col className="w-[25%]" />
@@ -644,6 +657,7 @@ function LoansView({
             ) : !statementQueue.isLoading && filteredStatementRows.length === 0 ? (
               hasStatementSearch ? (
                 <EmptyState
+                  illustration={<EmptyStateIllustration variant="search" />}
                   heading="No matching statement requests"
                   description="Try adjusting your search or clearing the search box."
                   actions={
@@ -659,6 +673,7 @@ function LoansView({
                 />
               ) : (
                 <EmptyState
+                  illustration={<EmptyStateIllustration variant="loans" />}
                   heading={`No ${STATEMENT_STATUS_LABEL[statementQueue.status].toLowerCase()} statement requests`}
                   description="Switch status tabs to view other statement requests."
                   className="min-h-[360px] px-6 py-14"
@@ -666,7 +681,7 @@ function LoansView({
               )
             ) : (
               <>
-                <div className="max-h-[420px] overflow-auto scrollbar-thin">
+                <div className="max-h-[420px] w-full overflow-auto overscroll-x-contain pr-2 pb-3 scrollbar-thin">
                   <table className="w-full min-w-[780px] table-fixed border-collapse">
                     <colgroup>
                       <col className="w-[24%]" />

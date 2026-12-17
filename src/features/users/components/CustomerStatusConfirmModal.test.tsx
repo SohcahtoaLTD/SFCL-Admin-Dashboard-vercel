@@ -165,9 +165,10 @@ describe('CustomerStatusConfirmModal', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it('renders FreezeCustomerModal with reason category picker and destructive button', () => {
+  it('renders FreezeCustomerModal with quick-select reason chips, counter, and destructive button', () => {
     const onConfirm = vi.fn();
     const onReasonCodeChange = vi.fn();
+    const onReasonChange = vi.fn();
 
     render(
       <FreezeCustomerModal
@@ -176,21 +177,24 @@ describe('CustomerStatusConfirmModal', () => {
         customerName="EMILOLA MOLAJOYE"
         reasonCode="SUSPECTED_FRAUD"
         onReasonCodeChange={onReasonCodeChange}
-        reason="Customer called from registered number; ticket #1234"
-        onReasonChange={vi.fn()}
+        reason=""
+        onReasonChange={onReasonChange}
         error={null}
         submitting={false}
         onConfirm={onConfirm}
       />,
     );
 
-    expect(screen.getByRole('heading', { name: 'Freeze customer?' })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText(/Reason category/i), {
-      target: { value: 'LOST_DEVICE' },
-    });
-    expect(onReasonCodeChange).toHaveBeenCalledWith('LOST_DEVICE');
+    expect(
+      screen.getByRole('heading', { name: "Freeze EMILOLA MOLAJOYE's account?" }),
+    ).toBeTruthy();
+    expect(screen.getByText('0/500')).toBeTruthy();
 
-    const confirmButton = screen.getByRole('button', { name: 'Freeze customer' });
+    fireEvent.click(screen.getByRole('button', { name: 'Reported lost or stolen phone' }));
+    expect(onReasonCodeChange).toHaveBeenCalledWith('LOST_DEVICE');
+    expect(onReasonChange).toHaveBeenCalledWith('Reported lost or stolen phone');
+
+    const confirmButton = screen.getByRole('button', { name: 'Freeze account' });
     expect(confirmButton.getAttribute('data-variant')).toBe('destructive');
     fireEvent.click(confirmButton);
     expect(onConfirm).toHaveBeenCalledTimes(1);

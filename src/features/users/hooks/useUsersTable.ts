@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useReportingYear } from '@/hooks/useReportingYear';
+import { matchesDateRangeFilter, parseFilterDate } from '@/lib/filters';
 import { fetchAllCustomersClient, fetchCustomerOverviewClient } from '../actions/users.client';
 import { DEFAULT_CUSTOMERS_PER_PAGE } from '../mappers';
 import type {
@@ -10,7 +12,7 @@ import type {
   UserStatus,
 } from '../types/user';
 
-type StatusFilter = 'all' | UserStatus;
+type StatusFilter = 'all' | UserStatus | 'frozen';
 export type UserDateRangePreset = 'all' | 'today' | 'seven_days' | 'thirty_days' | 'custom';
 export type UserTierFilter = 'all' | 'Tier 1' | 'Tier 2' | 'Tier 3' | 'No tier';
 
@@ -54,61 +56,29 @@ export interface UseUsersTableOptions {
   initialData?: PaginatedCustomers;
   initialOverview?: CustomerOverviewSummary;
   initialError?: string | null;
+  initialStatus?: StatusFilter;
   isLiveApi?: boolean;
 }
 
 function matchesJoinedRange(joinedDate: string, filters: UserFilters): boolean {
-  const value = new Date(joinedDate);
-  if (Number.isNaN(value.getTime())) return true;
-
-  const now = new Date();
-
-  switch (filters.dateRange) {
-    case 'today': {
-      const start = new Date(now);
-      start.setHours(0, 0, 0, 0);
-      const end = new Date(now);
-      end.setHours(23, 59, 59, 999);
-      return value >= start && value <= end;
-    }
-    case 'seven_days': {
-      const start = new Date(now);
-      start.setDate(start.getDate() - 6);
-      start.setHours(0, 0, 0, 0);
-      return value >= start && value <= now;
-    }
-    case 'thirty_days': {
-      const start = new Date(now);
-      start.setDate(start.getDate() - 29);
-      start.setHours(0, 0, 0, 0);
-      return value >= start && value <= now;
-    }
-    case 'custom': {
-      if (filters.dateFrom) {
-        const from = new Date(filters.dateFrom);
-        from.setHours(0, 0, 0, 0);
-        if (value < from) return false;
-      }
-      if (filters.dateTo) {
-        const to = new Date(filters.dateTo);
-        to.setHours(23, 59, 59, 999);
-        if (value > to) return false;
-      }
-      return true;
-    }
-    case 'all':
-    default:
-      return true;
-  }
+  // A customer with no readable join date stays visible rather than vanishing from every tab.
+  if (!parseFilterDate(joinedDate)) return true;
+  return matchesDateRangeFilter(joinedDate, filters);
 }
 
 export function useUsersTable({
   initialData = EMPTY_CUSTOMERS_PAGE,
   initialOverview = EMPTY_OVERVIEW,
   initialError = null,
+  initialStatus = 'all',
   isLiveApi = false,
 }: UseUsersTableOptions = {}) {
-  const [status, setStatusState] = useState<StatusFilter>('all');
+  const {
+    startDate: yearStartDate,
+    endDate: yearEndDate,
+    hasProvider: hasYearProvider,
+  } = useReportingYear();
+  const [status, setStatusState] = useState<StatusFilter>(initialStatus);
   const [search, setSearchState] = useState('');
   const [filters, setFiltersState] = useState<UserFilters>(DEFAULT_USER_FILTERS);
   const [page, setPage] = useState(initialData.meta.page || 1);
@@ -153,17 +123,15 @@ export function useUsersTable({
     const activeKey = `${retryNonce}`;
     const shouldFetchOverview = !overviewLoaded.current || retryNonce > 0;
 
-    fetchAllCustomersClient(controller.signal)
-      .then(async ({ items: users, truncated }) => {
-        if (controller.signal.aborted) return;
-        let nextOverview: CustomerOverviewSummary | null = null;
-        if (shouldFetchOverview) {
-          nextOverview = await fetchCustomerOverviewClient(undefined, controller.signal).catch(
-            () => null,
-          );
-          if (!controller.signal.aborted && nextOverview) {
-            overviewLoaded.current = true;
-          }
+    // The overview counts do not depend on the customer pages, so both load together.
+    const overviewRequest = shouldFetchOverview
+      ? fetchCustomerOverviewClient(undefined, controller.signal).catch(() => null)
+      : Promise.resolve(null);
+
+    Promise.all([fetchAllCustomersClient(controller.signal), overviewRequest])
+      .then(([{ items: users, truncated }, nextOverview]) => {
+        if (!controller.signal.aborted && nextOverview) {
+          overviewLoaded.current = true;
         }
         if (controller.signal.aborted) return;
         setResolved((prev) => ({
@@ -195,44 +163,81 @@ export function useUsersTable({
   const updateUserStatus = useCallback((userId: string, nextStatus: UserStatus) => {
     setResolved((prev) => ({
       ...prev,
-      users: prev.users.map((item) => (item.id === userId ? { ...item, status: nextStatus } : item)),
+      users: prev.users.map((item) =>
+        item.id === userId ? { ...item, status: nextStatus } : item,
+      ),
     }));
   }, []);
 
-  const overview = resolved.overview;
+  const overview = useMemo<CustomerOverviewSummary>(() => {
+    const base = resolved.overview;
+    const totalCustomers =
+      base.totalCustomers ??
+      base.activeCustomers + base.incompleteRegistrations + base.inactiveCustomers;
+    const derivedFrozen = resolved.users.filter((user) => user.isFrozen).length;
+    const derivedActiveFrozen = resolved.users.filter(
+      (user) => user.isFrozen && user.status === 'active',
+    ).length;
+
+    return {
+      ...base,
+      totalCustomers,
+      frozenAccounts: base.frozenAccounts ?? derivedFrozen,
+      activeFrozenAccounts: base.activeFrozenAccounts ?? derivedActiveFrozen,
+    };
+  }, [resolved.overview, resolved.users]);
   const isLoading = isLiveApi && resolved.key !== requestKey;
   const error = resolved.error;
   const isTruncated = isLiveApi && resolved.key === requestKey && resolved.truncated;
 
+  const effectiveFilters = useMemo<UserFilters>(
+    () =>
+      hasYearProvider && filters.dateRange === 'all'
+        ? { ...filters, dateRange: 'custom', dateFrom: yearStartDate, dateTo: yearEndDate }
+        : filters,
+    [filters, hasYearProvider, yearEndDate, yearStartDate],
+  );
+
   const filteredRows = useMemo(() => {
     const query = search.trim().toLowerCase();
     return resolved.users.filter((user: AdminUser) => {
-      if (status !== 'all' && user.status !== status) return false;
-
-      if (query && !user.name.toLowerCase().includes(query) && !user.email.toLowerCase().includes(query)) {
+      if (status === 'frozen') {
+        if (!user.isFrozen) return false;
+      } else if (status !== 'all' && user.status !== status) {
         return false;
       }
 
-      if (filters.tier !== 'all') {
-        const userTier = user.tier ?? 'No tier';
-        if (userTier !== filters.tier) return false;
+      if (
+        query &&
+        !user.name.toLowerCase().includes(query) &&
+        !user.email.toLowerCase().includes(query)
+      ) {
+        return false;
       }
 
-      if (filters.minWallet) {
-        const minWallet = Number(filters.minWallet);
+      if (effectiveFilters.tier !== 'all') {
+        const userTier = user.tier ?? 'No tier';
+        if (userTier !== effectiveFilters.tier) return false;
+      }
+
+      if (effectiveFilters.minWallet) {
+        const minWallet = Number(effectiveFilters.minWallet);
         if (!Number.isNaN(minWallet) && (user.walletBalance ?? 0) < minWallet) return false;
       }
 
-      if (filters.maxWallet) {
-        const maxWallet = Number(filters.maxWallet);
+      if (effectiveFilters.maxWallet) {
+        const maxWallet = Number(effectiveFilters.maxWallet);
         if (!Number.isNaN(maxWallet) && (user.walletBalance ?? 0) > maxWallet) return false;
       }
 
-      if (!matchesJoinedRange(user.joinedDate, filters)) return false;
+      // Frozen accounts need action whenever the customer joined, so the reporting year
+      // doesn't hide them. Filters the admin picks still apply.
+      const dateFilters = status === 'frozen' ? filters : effectiveFilters;
+      if (!matchesJoinedRange(user.joinedDate, dateFilters)) return false;
 
       return true;
     });
-  }, [resolved.users, status, search, filters]);
+  }, [resolved.users, status, search, filters, effectiveFilters]);
 
   const perPage = perPageConfig;
   const totalCount = filteredRows.length;

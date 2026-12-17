@@ -10,7 +10,7 @@ import {
 import { getSupportRequests } from '@/features/support/server';
 
 export const metadata: Metadata = {
-  title: 'Support',
+  title: 'Support requests',
   robots: { index: false, follow: false },
 };
 

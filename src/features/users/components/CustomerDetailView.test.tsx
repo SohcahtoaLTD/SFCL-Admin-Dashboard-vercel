@@ -32,6 +32,7 @@ const PROFILE: CustomerProfile = {
     phone: '+234 8000000000',
     role: 'customer',
     status: 'active',
+    tier: 'Tier 2',
     joinedDate: '2026-10-22T09:00:00+01:00',
   },
   customerRef: 'SFCL-0001',
@@ -52,6 +53,11 @@ function getTab(name: string) {
     .find((button) => button.hasAttribute('aria-pressed') && button.textContent?.startsWith(name));
   if (!tab) throw new Error(`No ${name} tab`);
   return tab;
+}
+
+function openActionsMenu() {
+  const trigger = screen.getByRole('button', { name: 'Customer actions' });
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
 }
 
 describe('CustomerDetailView', () => {
@@ -75,7 +81,7 @@ describe('CustomerDetailView', () => {
     expect(screen.getByRole('alert').textContent).toContain("Couldn't load lease agreements");
   });
 
-  it('shows independent Frozen and status badges, keeps Activate available, and restricts Unfreeze to SUPER_ADMIN without changing status', async () => {
+  it('shows independent Frozen and status badges, exposes top-bar Unfreeze account to ADMIN and SUPER_ADMIN (not STAFF), and preserves status on unfreeze', async () => {
     const frozenAndBlockedProfile: CustomerProfile = {
       ...PROFILE,
       user: {
@@ -95,21 +101,29 @@ describe('CustomerDetailView', () => {
         investments={[]}
         loans={[]}
         canChangeStatus
-        canFreeze
+        canFreeze={false}
         isSuperAdmin={false}
       />,
     );
 
     expect(screen.getByText('Inactive')).toBeTruthy();
     expect(screen.getByText('Frozen')).toBeTruthy();
+    expect(
+      screen.getByText("This account is deactivated. The customer can't sign in or transact."),
+    ).toBeTruthy();
+    expect(screen.getByText('Account frozen')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Unfreeze account' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Customer actions' }));
-    expect(screen.getByRole('menuitem', { name: 'Activate customer' })).toBeTruthy();
-    expect(screen.queryByRole('menuitem', { name: 'Freeze customer' })).toBeNull();
-    expect(screen.queryByRole('menuitem', { name: 'Unfreeze customer' })).toBeNull();
-    expect(screen.getByRole('menuitem', { name: 'Status history' })).toBeTruthy();
+    openActionsMenu();
+    expect(screen.queryByRole('menuitem', { name: /Edit details/i })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: /KYC documents/i })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /Activate user/i })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /Freeze account/i })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /Unfreeze account/i })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: /Status history/i })).toBeTruthy();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
 
-    // Now render as SUPER_ADMIN
+    // Now render as ADMIN (canFreeze=true, isSuperAdmin=false)
     const unfreezeSpy = vi.spyOn(usersClient, 'unfreezeCustomerClient').mockResolvedValue({
       id: 'h-1',
       userId: 'u-1',
@@ -119,7 +133,7 @@ describe('CustomerDetailView', () => {
       toStatus: null,
       reason: 'Called the customer; phone recovered and identity confirmed',
       changedBy: 'admin-1',
-      changedByEmail: 'super@sfcl.com',
+      changedByEmail: 'admin@sfcl.com',
       createdAt: '2026-12-02T12:00:00.000Z',
     });
     vi.spyOn(usersClient, 'fetchCustomerStatusHistoryClient').mockResolvedValue([]);
@@ -132,12 +146,12 @@ describe('CustomerDetailView', () => {
         loans={[]}
         canChangeStatus
         canFreeze
-        isSuperAdmin
+        isSuperAdmin={false}
       />,
     );
 
-    expect(screen.getByRole('menuitem', { name: 'Activate customer' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Unfreeze customer' }));
+    // Top-bar Unfreeze account button is visible for ADMIN as well as SUPER_ADMIN
+    fireEvent.click(screen.getByRole('button', { name: 'Unfreeze account' }));
 
     expect(screen.getByRole('heading', { name: 'Unfreeze customer?' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/^Reason/i), {
@@ -152,12 +166,13 @@ describe('CustomerDetailView', () => {
       expect(refreshMock).toHaveBeenCalledTimes(1);
     });
 
-    // Unfreezing clears the Frozen badge without altering account status.
+    // Unfreezing clears the Frozen badge and top-bar button without altering account status.
     expect(screen.queryByText('Frozen')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Unfreeze account' })).toBeNull();
     expect(screen.getByText('Inactive')).toBeTruthy();
   });
 
-  it('allows ADMIN / SUPER_ADMIN to freeze an active customer on their behalf', async () => {
+  it('allows ADMIN / SUPER_ADMIN to freeze an active customer using reason chips', async () => {
     const freezeSpy = vi.spyOn(usersClient, 'freezeCustomerClient').mockResolvedValue({
       id: 'h-freeze-1',
       userId: 'u-1',
@@ -186,17 +201,15 @@ describe('CustomerDetailView', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Customer actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Freeze customer' }));
+    openActionsMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Freeze account/i }));
 
-    expect(screen.getByRole('heading', { name: 'Freeze customer?' })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText(/Reason category/i), {
-      target: { value: 'LOST_DEVICE' },
-    });
-    fireEvent.change(screen.getByLabelText(/^Reason \(/i), {
+    expect(screen.getByRole('heading', { name: "Freeze Ada Obi's account?" })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Reported lost or stolen phone' }));
+    fireEvent.change(screen.getByLabelText(/Reason for freezing account/i), {
       target: { value: 'Customer called from registered number; ticket #1234' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Freeze customer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Freeze account' }));
 
     await waitFor(() => {
       expect(freezeSpy).toHaveBeenCalledWith('u-1', {
@@ -210,7 +223,76 @@ describe('CustomerDetailView', () => {
     expect(screen.getByText('Frozen')).toBeTruthy();
   });
 
-  it('shows Activate customer (and not Unfreeze) for staff-blocked unfrozen accounts and labels history by action', async () => {
+  it('opens Edit customer details and submits a KYC correction request via POST /api/user/admin/kyc-corrections/users/:id, then lists it in Correction history', async () => {
+    const requestSpy = vi.spyOn(usersClient, 'requestKycCorrectionClient').mockResolvedValue({
+      id: 'corr-99',
+      userId: 'u-1',
+      customerName: 'Ada Obi',
+      status: 'PENDING',
+      previousValues: { address: '12 Broad Street, Lagos' },
+      newValues: { address: '12 Adeola Odeku Street, Victoria Island' },
+      reason: 'Customer moved house; confirmed on call',
+      evidenceRef: 'Utility bill, ticket SUP-1301',
+      requestedBy: 'staff-1',
+      requestedByEmail: 'admin@sfcl.com',
+      reviewedBy: null,
+      reviewedByEmail: null,
+      reviewedAt: null,
+      reviewNote: null,
+      createdAt: '2026-12-07T10:00:00.000Z',
+      updatedAt: '2026-12-07T10:00:00.000Z',
+    });
+
+    render(
+      <CustomerDetailView
+        profile={PROFILE}
+        transactions={[]}
+        investments={[]}
+        loans={[]}
+        canChangeStatus
+        canFreeze
+        canRequestKycCorrection
+        currentStaffId="staff-1"
+      />,
+    );
+
+    openActionsMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Edit details/i }));
+    expect(screen.getByRole('heading', { name: 'Edit customer details' })).toBeTruthy();
+
+    // BVN is verified on PROFILE, so identity fields are locked while address is editable
+    expect((screen.getByLabelText(/First Name/i) as HTMLInputElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Residential Address/i), {
+      target: { value: '12 Adeola Odeku Street, Victoria Island' },
+    });
+    fireEvent.change(screen.getByLabelText(/Evidence Reference/i), {
+      target: { value: 'Utility bill, ticket SUP-1301' },
+    });
+    fireEvent.change(screen.getByLabelText(/Reason for correction/i), {
+      target: { value: 'Customer moved house; confirmed on call' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send for approval' }));
+
+    await waitFor(() => {
+      expect(requestSpy).toHaveBeenCalledWith('u-1', {
+        address: '12 Adeola Odeku Street, Victoria Island',
+        reason: 'Customer moved house; confirmed on call',
+        evidence_ref: 'Utility bill, ticket SUP-1301',
+      });
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Correction history/i }));
+    await waitFor(() => {
+      expect(screen.getByText('12 Adeola Odeku Street, Victoria Island')).toBeTruthy();
+      expect(screen.getByText(/Requested by you/i)).toBeTruthy();
+    });
+
+    openActionsMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: /KYC documents/i }));
+    expect(screen.getByRole('heading', { name: 'KYC documents · Ada Obi' })).toBeTruthy();
+  });
+
+  it('shows Activate user (and not Unfreeze) for staff-blocked unfrozen accounts and labels history by action', async () => {
     const staffBlockedProfile: CustomerProfile = {
       ...PROFILE,
       user: {
@@ -260,17 +342,48 @@ describe('CustomerDetailView', () => {
     );
 
     expect(screen.queryByText('Frozen')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Customer actions' }));
-    expect(screen.getByRole('menuitem', { name: 'Activate customer' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Freeze customer' })).toBeTruthy();
-    expect(screen.queryByRole('menuitem', { name: 'Unfreeze customer' })).toBeNull();
+    openActionsMenu();
+    expect(screen.getByRole('menuitem', { name: /Activate user/i })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /Freeze account/i })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /Unfreeze account/i })).toBeNull();
 
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Status history' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /Status history/i }));
     await waitFor(() => {
       expect(screen.getByText('Frozen')).toBeTruthy();
       expect(screen.getByText('Blocked')).toBeTruthy();
       expect(screen.getByText(/Lost or stolen device/)).toBeTruthy();
       expect(screen.getByText(/ada@example.com \(Customer\)/)).toBeTruthy();
     });
+  });
+
+  it('fills the edit form from the stored name parts, not by splitting the display name', () => {
+    const profile: CustomerProfile = {
+      ...PROFILE,
+      bvnVerified: false,
+      user: {
+        ...PROFILE.user,
+        name: 'Mary Van Dyke',
+        firstName: 'Mary',
+        otherNames: '',
+        lastName: 'Van Dyke',
+        tier: 'Tier 0',
+      },
+    };
+    vi.spyOn(usersClient, 'fetchCustomerStatusHistoryClient').mockResolvedValue([]);
+
+    render(
+      <CustomerDetailView
+        profile={profile}
+        transactions={[]}
+        investments={[]}
+        loans={[]}
+        canRequestKycCorrection
+      />,
+    );
+
+    openActionsMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Edit details/i }));
+    expect((screen.getByLabelText(/First Name/i) as HTMLInputElement).value).toBe('Mary');
+    expect((screen.getByLabelText(/Last Name/i) as HTMLInputElement).value).toBe('Van Dyke');
   });
 });

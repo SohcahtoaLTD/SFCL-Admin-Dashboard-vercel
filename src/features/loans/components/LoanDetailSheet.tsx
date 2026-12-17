@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import Image from 'next/image';
 import { Briefcase, Download } from 'lucide-react';
+import { DocumentDownload, DocumentText, Eye } from 'iconsax-reactjs';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -32,6 +33,7 @@ import type {
   IssuedLoanDocumentType,
   Loan,
   LoanApplicationDetails,
+  LoanApplicationDocument,
   LoanBusinessDetails,
   LoanEmploymentDetails,
   LoanOtherIncomeDetails,
@@ -461,6 +463,128 @@ function LoanApplicationDetailsSections({
   );
 }
 
+function LoanApplicationDocumentsSection({
+  documents,
+  isLoading,
+  busyDocId,
+  onOpenDocument,
+}: {
+  documents: LoanApplicationDocument[];
+  isLoading: boolean;
+  busyDocId: string | null;
+  onOpenDocument: (doc: LoanApplicationDocument, mode: 'view' | 'download') => void;
+}) {
+  if (isLoading) {
+    return (
+      <section aria-label="Loading application documents" className="mt-2 flex flex-col gap-3">
+        <div className="h-5 w-44 animate-pulse rounded bg-neutral-50" />
+        <div className="h-[68px] animate-pulse rounded-subcard border border-neutral-25 bg-cream" />
+        <div className="h-[68px] animate-pulse rounded-subcard border border-neutral-25 bg-cream" />
+      </section>
+    );
+  }
+
+  if (documents.length === 0) return null;
+
+  const uploadedCount = documents.filter((doc) => Boolean(doc.viewUrl || doc.downloadUrl)).length;
+
+  return (
+    <section aria-labelledby="loan-application-documents-title" className="mt-2 flex flex-col gap-3">
+      <div>
+        <h3
+          id="loan-application-documents-title"
+          className="font-body text-base leading-[140%] font-semibold text-ink-strong"
+        >
+          Application documents
+        </h3>
+        <p className="mt-0.5 font-body text-[13px] leading-[150%] text-neutral-400">
+          {uploadedCount} of {documents.length} submitted by the applicant.
+        </p>
+      </div>
+
+      <ul className="flex flex-col gap-2.5">
+        {documents.map((doc) => {
+          const hasFile = Boolean(doc.viewUrl || doc.downloadUrl);
+          const isBusy = busyDocId === doc.id;
+          const subtitle = hasFile
+            ? [doc.fileName ?? 'Uploaded file', doc.uploadedAt].filter(Boolean).join(' · ')
+            : 'Not uploaded yet';
+
+          return (
+            <li
+              key={doc.id}
+              className="flex flex-col gap-3 rounded-subcard border border-neutral-25 bg-cream p-3"
+            >
+              <div className="flex items-center gap-3">
+                <span
+                  aria-hidden="true"
+                  className="grid size-10 shrink-0 place-items-center rounded-full bg-neutral-50 text-ink-strong"
+                >
+                  <DocumentText size={18} variant="Linear" color="currentColor" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="truncate font-body text-sm leading-[140%] font-bold text-ink-strong">
+                      {doc.documentName}
+                    </p>
+                    {doc.required && (
+                      <span className="rounded-full bg-neutral-25 px-2 py-0.5 font-body text-[10px] font-semibold text-neutral-500">
+                        Required
+                      </span>
+                    )}
+                  </div>
+                  <p
+                    title={subtitle}
+                    className="mt-0.5 truncate font-body text-xs leading-[140%] text-neutral-400"
+                  >
+                    {subtitle}
+                  </p>
+                </div>
+              </div>
+
+              {hasFile && (
+                <div className="flex flex-wrap items-center justify-end gap-2 pl-13">
+                  {doc.viewUrl && (
+                    <Button
+                      type="button"
+                      variant="white"
+                      size="sm"
+                      disabled={isBusy}
+                      onClick={() => onOpenDocument(doc, 'view')}
+                      className="h-9 gap-1.5 rounded-full border border-neutral-50 px-3.5 font-body text-xs font-bold text-ink-strong"
+                    >
+                      <Eye size={14} variant="Linear" color="currentColor" aria-hidden="true" />
+                      View
+                    </Button>
+                  )}
+                  {(doc.downloadUrl || doc.viewUrl) && (
+                    <Button
+                      type="button"
+                      variant="white"
+                      size="sm"
+                      disabled={isBusy}
+                      onClick={() => onOpenDocument(doc, 'download')}
+                      className="h-9 gap-1.5 rounded-full border border-neutral-50 px-3.5 font-body text-xs font-bold text-ink-strong"
+                    >
+                      <DocumentDownload
+                        size={14}
+                        variant="Linear"
+                        color="currentColor"
+                        aria-hidden="true"
+                      />
+                      {isBusy ? 'Opening...' : 'Download'}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 interface LoanDetailSheetProps {
   loan: Loan | null;
   onOpenChange: (open: boolean) => void;
@@ -497,10 +621,19 @@ function LoanDetailSheet({
     note: '',
   });
   const [downloadingType, setDownloadingType] = useState<IssuedLoanDocumentType | null>(null);
+  const [openingAppDocId, setOpeningAppDocId] = useState<string | null>(null);
 
-  const { details: loanDetails, isLoading: isDetailsLoading } = useLoanDetails({
+  const {
+    details: loanDetails,
+    applicationDocuments = [],
+    documentLinksExpireAt = null,
+    isLoading: isDetailsLoading,
+    refresh: refreshLoanDetails,
+  } = useLoanDetails({
     loanId: selected ? (loan?.id ?? null) : null,
     initialDetails: loan?.details,
+    initialApplicationDocuments: loan?.applicationDocuments,
+    initialDocumentLinksExpireAt: loan?.documentLinksExpireAt,
     isLiveApi,
   });
 
@@ -588,6 +721,48 @@ function LoanDetailSheet({
   const canDecide = currentApiStatus === 'UNDER_REVIEW' && Boolean(onDecision);
   const selectedMeta = activeDraft.targetStatus ? API_STATUS_META[activeDraft.targetStatus] : null;
   const trimmedReason = activeDraft.reason.trim() || undefined;
+
+  async function handleOpenApplicationDocument(
+    doc: LoanApplicationDocument,
+    mode: 'view' | 'download',
+  ) {
+    setOpeningAppDocId(doc.id);
+    try {
+      let targetDoc = doc;
+      if (documentLinksExpireAt) {
+        const expiresMs = Date.parse(documentLinksExpireAt);
+        if (Number.isFinite(expiresMs) && expiresMs - Date.now() < 60_000) {
+          const refreshed = await refreshLoanDetails();
+          targetDoc =
+            refreshed?.find(
+              (item) => item.id === doc.id || item.documentName === doc.documentName,
+            ) ?? doc;
+        }
+      }
+      const url =
+        mode === 'download'
+          ? (targetDoc.downloadUrl ?? targetDoc.viewUrl)
+          : (targetDoc.viewUrl ?? targetDoc.downloadUrl);
+      if (!url) {
+        toast.error('Document link is unavailable. Please try again.');
+        return;
+      }
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      if (mode === 'download' && targetDoc.fileName) {
+        anchor.download = targetDoc.fileName;
+      }
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+    } catch {
+      toast.error('Unable to open document. Please try again.');
+    } finally {
+      setOpeningAppDocId(null);
+    }
+  }
 
   return (
     <DetailSheet open={selected !== null} onOpenChange={onOpenChange}>
@@ -723,6 +898,13 @@ function LoanDetailSheet({
         </DetailCard>
 
         <LoanApplicationDetailsSections details={loanDetails} isLoading={isDetailsLoading} />
+
+        <LoanApplicationDocumentsSection
+          documents={applicationDocuments}
+          isLoading={isDetailsLoading}
+          busyDocId={openingAppDocId}
+          onOpenDocument={(doc, mode) => void handleOpenApplicationDocument(doc, mode)}
+        />
 
         {/* Keyed on the loan so a previous loan's uploads never carry over. */}
         <section key={loan.id} aria-labelledby="loan-documents-title" className="mt-2 flex flex-col gap-3">

@@ -33,6 +33,21 @@ function isUpstreamRouterError(body: unknown, status: number): boolean {
   return /cannot\s+(?:post|get|put|patch|delete)/i.test(message);
 }
 
+function extractMustSetPassword(body: unknown): { message?: string } | null {
+  if (!body || typeof body !== 'object') return null;
+  const root = body as Record<string, unknown>;
+  const level1 = root.data && typeof root.data === 'object' ? (root.data as Record<string, unknown>) : null;
+  const level2 =
+    level1?.data && typeof level1.data === 'object' ? (level1.data as Record<string, unknown>) : null;
+  const candidate = level2 ?? level1 ?? root;
+  if (candidate.must_set_password === true) {
+    return {
+      message: typeof candidate.message === 'string' ? candidate.message : undefined,
+    };
+  }
+  return null;
+}
+
 export async function POST(request: NextRequest) {
   if (isCrossSiteRequest(request)) return crossSiteRequestResponse();
   const requestBody = await readTextBodyWithLimit(request);
@@ -62,6 +77,20 @@ export async function POST(request: NextRequest) {
   }
 
   if (response.ok) {
+    const mustSet = extractMustSetPassword(body);
+    if (mustSet) {
+      return Response.json(
+        {
+          success: true,
+          data: {
+            must_set_password: true,
+            message: mustSet.message ?? 'Please set your password before signing in.',
+          },
+        },
+        { status: response.status },
+      );
+    }
+
     const result = extractLoginAuthenticationResult(body);
     if (!result) {
       return Response.json(INVALID_LOGIN_RESPONSE, { status: 502 });

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useReportingYear } from '@/hooks/useReportingYear';
 import { matchesDateRangeFilter, type SharedDateRangePreset } from '@/lib/filters';
 import {
   fetchAllLoansClient,
@@ -71,9 +72,12 @@ const MOCK_STATUS_MATCH: Record<ApiLoanStatus, readonly LoanStatus[]> = {
 export interface UseLoansTableOptions {
   initialData: PaginatedLoans;
   initialSummary: LoanSummary;
+  /** True when `initialSummary` was loaded from the API, so mount need not refetch it. */
+  hasInitialSummary?: boolean;
   initialError?: string | null;
   mockLoans?: Loan[];
   isLiveApi?: boolean;
+  initialStatus?: LoanStatusFilter;
 }
 
 export function buildLoanServerParams({
@@ -96,12 +100,16 @@ export function buildLoanServerParams({
 export function useLoansTable({
   initialData,
   initialSummary,
+  hasInitialSummary = false,
   initialError = null,
   mockLoans,
   isLiveApi = false,
+  initialStatus = 'all',
 }: UseLoansTableOptions) {
+  const { startDate: yearStartDate, endDate: yearEndDate, hasProvider: hasYearProvider } =
+    useReportingYear();
   const [category, setCategory] = useState<LoanCategoryFilter>('all');
-  const [status, setStatus] = useState<LoanStatusFilter>('all');
+  const [status, setStatus] = useState<LoanStatusFilter>(initialStatus);
   const [advancedFilters, setAdvancedFilters] = useState<LoanAdvancedFilters>(
     DEFAULT_LOAN_ADVANCED_FILTERS,
   );
@@ -128,19 +136,42 @@ export function useLoansTable({
   const [error, setError] = useState<string | null>(initialError);
   const [retryNonce, setRetryNonce] = useState(0);
 
-  const [appliedFilters, setAppliedFilters] = useState({ category, status, advancedFilters, search });
+  const effectiveAdvancedFilters = useMemo<LoanAdvancedFilters>(
+    () =>
+      hasYearProvider && advancedFilters.dateRange === 'all'
+        ? {
+            ...advancedFilters,
+            dateRange: 'custom',
+            dateFrom: yearStartDate,
+            dateTo: yearEndDate,
+          }
+        : advancedFilters,
+    [advancedFilters, hasYearProvider, yearEndDate, yearStartDate],
+  );
+
+  const [appliedFilters, setAppliedFilters] = useState({
+    category,
+    status,
+    advancedFilters,
+    search,
+    yearStartDate,
+    yearEndDate,
+  });
   if (
     appliedFilters.category !== category ||
     appliedFilters.status !== status ||
     appliedFilters.advancedFilters !== advancedFilters ||
-    appliedFilters.search !== search
+    appliedFilters.search !== search ||
+    appliedFilters.yearStartDate !== yearStartDate ||
+    appliedFilters.yearEndDate !== yearEndDate
   ) {
-    setAppliedFilters({ category, status, advancedFilters, search });
+    setAppliedFilters({ category, status, advancedFilters, search, yearStartDate, yearEndDate });
     setPage(1);
   }
 
   const trimmedSearch = search.trim();
   const hasAdvancedFilters =
+    hasYearProvider ||
     advancedFilters.dateRange !== 'all' ||
     advancedFilters.dateFrom !== '' ||
     advancedFilters.dateTo !== '' ||
@@ -150,9 +181,15 @@ export function useLoansTable({
   const clientFilterPoolKey = `${category}:${status}:${retryNonce}`;
 
   const lastAppliedQueryRef = useRef({ page, category, status, retryNonce });
+  // The server render already loaded the summary; skip fetching it again on mount.
+  const skipSummaryFetchRef = useRef(hasInitialSummary);
 
   useEffect(() => {
     if (!isLiveApi) return;
+    if (skipSummaryFetchRef.current) {
+      skipSummaryFetchRef.current = false;
+      return;
+    }
 
     const controller = new AbortController();
     fetchLoansSummaryClient(controller.signal)
@@ -276,7 +313,7 @@ export function useLoansTable({
           const allowed = MOCK_STATUS_MATCH[status] ?? [normalizeLoanStatus(status)];
           if (!allowed.includes(loan.status)) return false;
         }
-        if (!matchesLoanAdvancedFilters(loan, advancedFilters)) return false;
+        if (!matchesLoanAdvancedFilters(loan, effectiveAdvancedFilters)) return false;
         if (
           query.length > 0 &&
           !loan.customerName.toLowerCase().includes(query) &&
@@ -289,7 +326,7 @@ export function useLoansTable({
         }
         return true;
       });
-  }, [isLiveApi, mockLoansWithOverrides, category, status, advancedFilters, search]);
+  }, [isLiveApi, mockLoansWithOverrides, category, status, effectiveAdvancedFilters, search]);
 
   const liveRows = useMemo(() => {
     if (!isLiveApi) return [];
@@ -306,7 +343,7 @@ export function useLoansTable({
     if (!isLiveClientFiltered) return withOverrides;
 
     return withOverrides.filter((loan) => {
-      if (!matchesLoanAdvancedFilters(loan, advancedFilters)) return false;
+      if (!matchesLoanAdvancedFilters(loan, effectiveAdvancedFilters)) return false;
       if (
         query.length > 0 &&
         !loan.customerName.toLowerCase().includes(query) &&
@@ -326,7 +363,7 @@ export function useLoansTable({
     clientFilterPoolKey,
     pageData.data,
     statusOverrides,
-    advancedFilters,
+    effectiveAdvancedFilters,
     trimmedSearch,
   ]);
 

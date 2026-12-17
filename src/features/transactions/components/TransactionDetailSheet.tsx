@@ -1,7 +1,7 @@
 'use client';
 
-import { DotLottieReact } from '@lottiefiles/dotlottie-react';
 import { Clock } from 'lucide-react';
+import dynamic from 'next/dynamic';
 import { DirectionBadge } from '@/components/ui/direction-badge';
 import {
   DetailAmount,
@@ -14,6 +14,17 @@ import {
 } from '@/components/ui/detail-sheet';
 import type { Transaction, TransactionStatus } from '../types/transaction';
 import { formatDisplayDate } from '../utils';
+
+// The animation player is large and only needed once a transaction is opened.
+const DotLottieReact = dynamic(
+  () =>
+    import('@lottiefiles/dotlottie-react').then(
+      (module) => module.DotLottieReact,
+      // The animation is decorative: a failed download must not break the sheet.
+      () => () => null,
+    ),
+  { ssr: false, loading: () => <span aria-hidden="true" className="block size-6" /> },
+);
 
 const STATUS_LABEL: Record<TransactionStatus, string> = {
   successful: 'Successful',

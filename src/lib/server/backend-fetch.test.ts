@@ -250,6 +250,19 @@ describe('backendFetch', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('sends a GET only once when retries are turned off', async () => {
+    const socketError = Object.assign(new TypeError('fetch failed'), {
+      cause: Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' }),
+    });
+    vi.mocked(fetch).mockRejectedValue(socketError);
+
+    await expect(
+      backendFetch(new URL('https://api.example.test/api/user/admin/toggle/1'), { retry: false }),
+    ).rejects.toThrow('fetch failed');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetch).mock.calls[0]?.[1]).not.toHaveProperty('retry');
+  });
+
   it('rethrows after exhausting retries on persistent socket errors', async () => {
     const socketError = Object.assign(new TypeError('fetch failed'), {
       cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }),

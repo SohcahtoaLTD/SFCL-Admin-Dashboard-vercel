@@ -1,3 +1,7 @@
+export {
+  FailedTransactionsModal,
+  type FailedTransactionsModalProps,
+} from './components/FailedTransactionsModal';
 export { TransactionDetailSheet } from './components/TransactionDetailSheet';
 export { TransactionOverviewCardsSkeleton } from './components/TransactionOverviewCards';
 export { TransactionsTableCardSkeleton } from './components/TransactionsSkeleton';

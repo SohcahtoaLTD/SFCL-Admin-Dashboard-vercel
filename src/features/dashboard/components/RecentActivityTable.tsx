@@ -3,7 +3,11 @@
 import { useMemo, useState } from 'react';
 import { Download, Search } from 'lucide-react';
 import { AvatarInitials } from '@/components/ui/avatar-initials';
-import { EmptyState, emptyStateActionVariants } from '@/components/ui/empty-state';
+import {
+  EmptyState,
+  EmptyStateIllustration,
+  emptyStateActionVariants,
+} from '@/components/ui/empty-state';
 import { FilterOptionGroup, FilterPanel, FilterTriggerButton } from '@/components/ui/filter-panel';
 import { Pagination } from '@/components/ui/pagination';
 import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
@@ -160,8 +164,8 @@ function exportActivityRowsToCsv(rows: ActivityRow[], tab: ProductTab) {
 }
 
 const HEAD_CELL =
-  'px-5 py-3 font-body text-[13px] leading-[150%] font-bold uppercase tracking-wide text-[#9E9791]';
-const CELL = 'px-5 py-3 font-body text-[11px] leading-[140%] font-normal text-[#9E9791]';
+  'px-5 py-3 font-body text-[13px] leading-[150%] font-bold uppercase tracking-wide text-neutral-300';
+const CELL = 'px-5 py-3 font-body text-[11px] leading-[140%] font-normal text-neutral-300';
 
 function RecentActivityTable({ investments, loans }: { investments: Investment[]; loans: Loan[] }) {
   const [activeTab, setActiveTab] = useState<ProductTab>('investment');
@@ -286,7 +290,7 @@ function RecentActivityTable({ investments, loans }: { investments: Investment[]
                   'h-9 shrink-0 rounded-full border px-5 font-body text-[13px] leading-[140%] font-bold transition-colors focus-visible:outline-3 focus-visible:outline-primary-200',
                   isActive
                     ? 'border-ink-strong bg-ink-strong text-base-white'
-                    : 'border-[#E0DDD9] bg-white text-ink-strong hover:bg-neutral-25/60',
+                    : 'border-neutral-50 bg-base-white text-ink-strong hover:bg-cream-dark',
                 )}
               >
                 {tab.label}
@@ -296,7 +300,7 @@ function RecentActivityTable({ investments, loans }: { investments: Investment[]
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <label className="flex h-10 w-full min-w-0 items-center gap-2.5 rounded-full border border-[#E0DDD9] bg-white px-3.5 focus-within:outline-3 focus-within:outline-primary-200 sm:w-[240px]">
+          <label className="flex h-10 w-full min-w-0 items-center gap-2.5 rounded-full border border-neutral-50 bg-base-white px-3.5 focus-within:outline-3 focus-within:outline-primary-200 sm:w-[240px]">
             <span className="sr-only">Search recent transactions</span>
             <Search size={16} className="shrink-0 text-neutral-400" aria-hidden="true" />
             <input
@@ -334,7 +338,7 @@ function RecentActivityTable({ investments, loans }: { investments: Investment[]
             type="button"
             disabled={filteredRows.length === 0}
             onClick={() => exportActivityRowsToCsv(filteredRows, activeTab)}
-            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-[#E0DDD9] bg-white px-4 font-body text-[13px] font-semibold text-ink-strong transition-colors hover:bg-neutral-25/60 focus-visible:outline-3 focus-visible:outline-primary-200 disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-neutral-50 bg-base-white px-4 font-body text-[13px] font-semibold text-ink-strong transition-colors hover:bg-cream-dark focus-visible:outline-3 focus-visible:outline-primary-200 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Download size={15} className="text-neutral-500" aria-hidden="true" />
             <span>Export CSV</span>
@@ -349,6 +353,7 @@ function RecentActivityTable({ investments, loans }: { investments: Investment[]
       {visibleRows.length === 0 ? (
         hasSearchOrFilter ? (
           <EmptyState
+            illustration={<EmptyStateIllustration variant="search" />}
             heading="No matching transactions"
             description="Try adjusting your search keywords or clearing your filters."
             actions={
@@ -369,12 +374,24 @@ function RecentActivityTable({ investments, loans }: { investments: Investment[]
           />
         ) : activeTab === 'lease' ? (
           <EmptyState
+            illustration={<EmptyStateIllustration variant="loans" />}
             heading="No lease transactions yet"
             description="Lease activity will appear here once lease records are available."
             className="py-12"
           />
         ) : (
           <EmptyState
+            illustration={
+              <EmptyStateIllustration
+                variant={
+                  activeTab === 'investment'
+                    ? 'investments'
+                    : activeTab === 'loans'
+                      ? 'loans'
+                      : 'transactions'
+                }
+              />
+            }
             heading="No recent activity"
             description={`Recent ${activeTab} activity will appear here.`}
             className="py-12"
@@ -382,7 +399,7 @@ function RecentActivityTable({ investments, loans }: { investments: Investment[]
         )
       ) : (
         <>
-          <div className="max-h-[420px] overflow-auto scrollbar-thin">
+          <div className="max-h-[420px] w-full overflow-auto overscroll-x-contain pr-2 pb-3 scrollbar-thin">
             <table className="w-full min-w-[960px] table-fixed border-collapse">
               <colgroup>
                 <col className="w-[21%]" />

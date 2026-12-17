@@ -80,6 +80,13 @@ export function parseDashboardResponse(payload: unknown): DashboardData {
       ? (data.needsAttention as Record<string, unknown>)
       : {};
 
+  const loanWithdrawalRequests = toFiniteNumber(rawNeedsAttention.loanWithdrawalRequests);
+  const frozenAccounts = toFiniteNumber(rawNeedsAttention.frozenAccounts);
+  const openSupportRequests = toFiniteNumber(rawNeedsAttention.openSupportRequests);
+  const unassignedSupportRequests = toFiniteNumber(rawNeedsAttention.unassignedSupportRequests);
+  const failedTransactions = toFiniteNumber(rawNeedsAttention.failedTransactions);
+  const legalHoldsPending = toFiniteNumber(rawNeedsAttention.legalHoldsPending);
+
   return {
     stats: {
       totalUsers: toFiniteNumber(rawStats.totalUsers),
@@ -95,6 +102,12 @@ export function parseDashboardResponse(payload: unknown): DashboardData {
       loansInReview: toFiniteNumber(rawNeedsAttention.loansInReview),
       incompleteRegistrations: toFiniteNumber(rawNeedsAttention.incompleteRegistrations),
       loanStatementRequests: toFiniteNumber(rawNeedsAttention.loanStatementRequests),
+      ...(loanWithdrawalRequests !== null ? { loanWithdrawalRequests } : {}),
+      ...(frozenAccounts !== null ? { frozenAccounts } : {}),
+      ...(openSupportRequests !== null ? { openSupportRequests } : {}),
+      ...(unassignedSupportRequests !== null ? { unassignedSupportRequests } : {}),
+      ...(failedTransactions !== null ? { failedTransactions } : {}),
+      ...(legalHoldsPending !== null ? { legalHoldsPending } : {}),
     },
     volumeByPeriod: parseVolumeByPeriod(data.volumeByPeriod),
     ...(typeof data.generatedAt === 'string' ? { generatedAt: data.generatedAt } : {}),

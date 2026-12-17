@@ -36,10 +36,16 @@ const TENOR_OPTIONS: readonly (readonly [InvestmentTenorFilter, string])[] = [
 interface InvestmentsFilterPanelProps {
   filters: InvestmentFilters;
   onApply: (filters: InvestmentFilters) => void;
+  /** Product names present in the current dataset; falls back to defaults when omitted. */
+  products?: readonly string[];
 }
 
-function InvestmentsFilterPanel({ filters, onApply }: InvestmentsFilterPanelProps) {
+function InvestmentsFilterPanel({ filters, onApply, products }: InvestmentsFilterPanelProps) {
   const [open, setOpen] = useState(false);
+  const productOptions: readonly (readonly [string, string])[] =
+    products && products.length > 0
+      ? [['all', 'All'], ...products.map((name) => [name, name] as const)]
+      : PRODUCT_OPTIONS;
   const { draft, error, update, reset, apply } = useFilterDraft({
     applied: filters,
     open,
@@ -91,7 +97,7 @@ function InvestmentsFilterPanel({ filters, onApply }: InvestmentsFilterPanelProp
       <FilterOptionGroup
         legend="Product"
         value={draft.product}
-        options={PRODUCT_OPTIONS}
+        options={productOptions}
         onChange={(product) => update({ product })}
       />
 

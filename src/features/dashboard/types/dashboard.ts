@@ -28,6 +28,15 @@ export interface NeedsAttentionCounts {
   loansInReview: number | null;
   incompleteRegistrations: number | null;
   loanStatementRequests: number | null;
+  kycCorrectionsPending?: number | null;
+  legalHoldsPending?: number | null;
+  /** Account deletion requests waiting for review or approval. */
+  accountClosuresOpen?: number | null;
+  loanWithdrawalRequests?: number | null;
+  frozenAccounts?: number | null;
+  openSupportRequests?: number | null;
+  unassignedSupportRequests?: number | null;
+  failedTransactions?: number | null;
 }
 
 export interface DashboardData {

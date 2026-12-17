@@ -95,7 +95,55 @@ describe('loans mappers', () => {
       totalInterest: 131450,
       status: 'pending',
       requested: '22 Oct 2026',
+      applicationDocuments: [],
     });
+  });
+
+  it('maps requiredLoanApplicationDocument and documentLinksExpireAt with safe URL validation', () => {
+    const mapped = mapLoanDto({
+      ...SAMPLE_LOAN_DTO,
+      documentLinksExpireAt: '2026-12-04T16:00:00.000Z',
+      requiredLoanApplicationDocument: [
+        {
+          id: 'doc-1',
+          createdAt: '2026-11-20T10:17:08.912Z',
+          updatedAt: '2026-11-20T10:17:27.000Z',
+          deletedAt: null,
+          documentName: 'Passport Photograph',
+          documentStatus: 'PENDING',
+          required: true,
+          fileName: 'passport-photograph.jpeg',
+          viewUrl: 'https://sfcl-loan-document-bucket.s3.eu-north-1.amazonaws.com/doc.jpeg',
+          downloadUrl: 'https://sfcl-loan-document-bucket.s3.eu-north-1.amazonaws.com/doc.jpeg?dl=1',
+        },
+        {
+          id: 'doc-2',
+          createdAt: '2026-11-20T10:17:08.912Z',
+          updatedAt: '2026-11-20T10:17:27.000Z',
+          deletedAt: null,
+          documentName: 'Bank Statement',
+          documentStatus: 'PENDING',
+          required: false,
+          fileName: null,
+          viewUrl: 'javascript:alert(1)',
+          downloadUrl: null,
+        },
+      ],
+    });
+
+    expect(mapped.documentLinksExpireAt).toBe('2026-12-04T16:00:00.000Z');
+    expect(mapped.applicationDocuments).toHaveLength(2);
+    expect(mapped.applicationDocuments?.[0]).toEqual({
+      id: 'doc-1',
+      documentName: 'Passport Photograph',
+      documentStatus: 'PENDING',
+      required: true,
+      fileName: 'passport-photograph.jpeg',
+      uploadedAt: '20 Nov 2026',
+      viewUrl: 'https://sfcl-loan-document-bucket.s3.eu-north-1.amazonaws.com/doc.jpeg',
+      downloadUrl: 'https://sfcl-loan-document-bucket.s3.eu-north-1.amazonaws.com/doc.jpeg?dl=1',
+    });
+    expect(mapped.applicationDocuments?.[1]?.viewUrl).toBeNull();
   });
 
   it('parses GET /api/loans/admin/summary response envelope', () => {

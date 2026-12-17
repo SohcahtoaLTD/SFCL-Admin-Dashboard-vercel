@@ -108,6 +108,17 @@ export interface LoanApplicationDetails {
   otherIncome: LoanOtherIncomeDetails | null;
 }
 
+export interface LoanApplicationDocument {
+  id: string;
+  documentName: string;
+  documentStatus: string | null;
+  required: boolean;
+  fileName: string | null;
+  uploadedAt: string | null;
+  viewUrl: string | null;
+  downloadUrl: string | null;
+}
+
 export interface LoanDto {
   id: string;
   applicationReference: string;
@@ -126,7 +137,8 @@ export interface LoanDto {
   bankoneLoanAccountNumber: string | null;
   bankoneBookingStatus: string | null;
   loanProduct: LoanProductDto | null;
-  requiredLoanApplicationDocument: unknown[];
+  requiredLoanApplicationDocument?: unknown[];
+  documentLinksExpireAt?: string | null;
   customer: LoanCustomerDto | null;
   details?: unknown;
   createdAt: string;
@@ -155,6 +167,8 @@ export interface Loan {
   status: LoanStatus;
   requested: string;
   details?: LoanApplicationDetails | null;
+  applicationDocuments?: LoanApplicationDocument[];
+  documentLinksExpireAt?: string | null;
 }
 
 export interface LoanListParams {

@@ -5,7 +5,8 @@ import { cn } from '@/lib/utils';
 interface CategoryTab {
   value: string;
   label: string;
-  count: number;
+  /** Leave out while the count is not known. */
+  count?: number;
 }
 
 interface CategoryTabsProps {
@@ -39,9 +40,11 @@ function CategoryTabs({ tabs, value, onChange, label }: CategoryTabsProps) {
               )}
             >
               <span>{tab.label}</span>
-              <span className="inline-flex items-center justify-center rounded-full bg-neutral-50 px-1.5 py-0.5 font-body text-[8.8px] leading-normal font-bold text-neutral-800">
-                {tab.count}
-              </span>
+              {tab.count !== undefined && (
+                <span className="inline-flex items-center justify-center rounded-full bg-neutral-50 px-1.5 py-0.5 font-body text-[8.8px] leading-normal font-bold text-neutral-800">
+                  {tab.count}
+                </span>
+              )}
             </button>
           );
         })}

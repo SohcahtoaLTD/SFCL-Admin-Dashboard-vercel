@@ -1,11 +1,16 @@
 'use client';
 
 import { Search } from 'lucide-react';
+import { Lock1 } from 'iconsax-reactjs';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { cn } from '@/lib/utils';
 import { AvatarInitials } from '@/components/ui/avatar-initials';
-import { EmptyState, emptyStateActionVariants } from '@/components/ui/empty-state';
+import {
+  EmptyState,
+  EmptyStateIllustration,
+  emptyStateActionVariants,
+} from '@/components/ui/empty-state';
 import { CollectionLimitNotice } from '@/components/ui/collection-limit-notice';
 import { ErrorState } from '@/components/ui/error-state';
 import { Pagination } from '@/components/ui/pagination';
@@ -39,21 +44,34 @@ const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
   { value: 'active', label: 'Active' },
   { value: 'pending', label: 'Incomplete' },
   { value: 'suspended', label: 'Inactive' },
+  { value: 'frozen', label: 'Frozen' },
 ];
 
 function UserOverviewCards({ summary }: { summary: CustomerOverviewSummary }) {
-  const cards = [
+  const totalCustomers =
+    summary.totalCustomers ??
+    summary.activeCustomers + summary.incompleteRegistrations + summary.inactiveCustomers;
+  const frozenAccounts = summary.frozenAccounts ?? 0;
+  const activeFrozenAccounts = summary.activeFrozenAccounts ?? 0;
+
+  const cards: {
+    label: string;
+    value: number;
+    caption: string;
+    icon?: string;
+    customIcon?: 'frozen';
+  }[] = [
     {
-      label: 'Total active customers',
-      value: summary.activeCustomers,
-      caption: 'Completed registration',
+      label: 'Total customers',
+      value: totalCustomers,
+      caption: 'All registered customers',
       icon: '/total-inflows-transactions.svg',
     },
     {
-      label: 'Incomplete registrations',
-      value: summary.incompleteRegistrations,
-      caption: "Started but didn't finish",
-      icon: '/total-outflows-transactions.svg',
+      label: 'Active users',
+      value: summary.activeCustomers,
+      caption: 'Completed registration',
+      icon: '/pending-transaction.svg',
     },
     {
       label: 'Inactive users',
@@ -62,25 +80,47 @@ function UserOverviewCards({ summary }: { summary: CustomerOverviewSummary }) {
       icon: '/failed-transaction.svg',
     },
     {
-      label: 'Admin users',
-      value: summary.adminUsers,
-      caption: `${summary.activeAdmins} active`,
-      icon: '/pending-transaction.svg',
+      label: 'Incomplete registrations',
+      value: summary.incompleteRegistrations,
+      caption: "Started but didn't finish",
+      icon: '/total-outflows-transactions.svg',
+    },
+    {
+      label: 'Frozen accounts',
+      value: frozenAccounts,
+      caption: `${activeFrozenAccounts} active`,
+      customIcon: 'frozen',
     },
   ];
 
   return (
-    <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
       {cards.map((card) => (
-        <div key={card.label} className="flex min-h-[150px] flex-col justify-between gap-2.5 rounded-lg border border-neutral-25 bg-cream p-4">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-body text-[15px] leading-[165%] font-medium text-[#0D0B09]">{card.label}</span>
-            <Image src={card.icon} alt="" width={35} height={35} className="size-[35px] shrink-0" />
+        <div
+          key={card.label}
+          className="flex min-h-[150px] min-w-0 flex-col justify-between gap-2.5 rounded-lg border border-neutral-25 bg-cream p-4"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <span className="font-body text-sm leading-snug font-medium text-ink-strong">
+              {card.label}
+            </span>
+            {card.customIcon === 'frozen' ? (
+              <span
+                aria-hidden="true"
+                className="grid size-[35px] shrink-0 place-items-center rounded-full border border-[#FECACA] bg-[#FEF2F2] text-[#DC2626]"
+              >
+                <Lock1 size={18} variant="Linear" color="currentColor" />
+              </span>
+            ) : card.icon ? (
+              <Image src={card.icon} alt="" width={35} height={35} className="size-[35px] shrink-0" />
+            ) : null}
           </div>
-          <span className="font-numeric text-left text-[32px] leading-[125%] font-bold tracking-[-0.32px] text-[#0D0B09] tabular-nums">
+          <span className="font-numeric text-left text-[32px] leading-[125%] font-bold tracking-[-0.32px] text-ink-strong tabular-nums">
             {card.value}
           </span>
-          <span className="font-body text-[13px] leading-[150%] font-normal text-[#8C847C]">{card.caption}</span>
+          <span className="font-body text-[13px] leading-[150%] font-normal text-neutral-400">
+            {card.caption}
+          </span>
         </div>
       ))}
     </div>
@@ -119,7 +159,10 @@ function UserRow({ user }: { user: AdminUser }) {
         {user.tier ?? '—'}
       </td>
       <td className="px-5 py-3">
-        <StatusBadge tone={STATUS_TONE[user.status]}>{STATUS_LABEL[user.status]}</StatusBadge>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <StatusBadge tone={STATUS_TONE[user.status]}>{STATUS_LABEL[user.status]}</StatusBadge>
+          {user.isFrozen && <StatusBadge tone="error">Frozen</StatusBadge>}
+        </div>
       </td>
       <td className="whitespace-nowrap px-5 py-3 text-left font-body text-[11px] leading-[140%] font-normal text-[#9E9791]">
         {formatJoinedDate(user.joinedDate)}
@@ -132,6 +175,7 @@ interface UsersViewProps {
   initialData?: PaginatedCustomers;
   overview?: CustomerOverviewSummary;
   initialError?: string | null;
+  initialStatus?: StatusFilter;
   isLiveApi?: boolean;
 }
 
@@ -139,6 +183,7 @@ function UsersView({
   initialData,
   overview: initialOverview,
   initialError = null,
+  initialStatus = 'all',
   isLiveApi = false,
 }: UsersViewProps) {
 
@@ -162,7 +207,7 @@ function UsersView({
     error,
     isTruncated,
     retry,
-  } = useUsersTable({ initialData, initialOverview, initialError, isLiveApi });
+  } = useUsersTable({ initialData, initialOverview, initialError, initialStatus, isLiveApi });
 
   const hasActiveFilters =
     search.trim() !== '' ||
@@ -179,27 +224,38 @@ function UsersView({
 
       <div className="flex flex-col overflow-hidden rounded-card border border-neutral-25 bg-cream">
         {!isUnfilteredEmpty && (
-          <div className="flex flex-col gap-3 border-b border-neutral-25 px-5 py-4 md:flex-row md:items-center md:justify-between">
-            <div role="group" aria-label="Customer status" className="flex flex-wrap gap-4">
+          <div className="flex flex-col gap-3 border-b border-neutral-25 px-5 py-4 xl:flex-row xl:items-center xl:justify-between">
+            <div role="group" aria-label="Customer status" className="flex flex-wrap gap-2.5">
               {STATUS_FILTERS.map((filter) => (
                 <button
                   key={filter.value}
                   type="button"
-                  onClick={() => setStatus(filter.value)}
+                  onClick={() => {
+                    setStatus(filter.value);
+                    if (typeof window !== 'undefined') {
+                      const url = new URL(window.location.href);
+                      if (filter.value === 'all') {
+                        url.searchParams.delete('status');
+                      } else {
+                        url.searchParams.set('status', filter.value);
+                      }
+                      window.history.replaceState(null, '', `${url.pathname}${url.search}`);
+                    }
+                  }}
                   aria-pressed={status === filter.value}
                   className={cn(
-                    'h-[30px] shrink-0 rounded-[999px] border px-5 py-1 font-body text-[11px] font-bold leading-[140%]',
+                    'h-[30px] shrink-0 rounded-full border px-4 py-1 font-body text-[11px] font-bold leading-[140%]',
                     status === filter.value
                       ? 'border-ink-strong bg-ink-strong text-base-white'
-                      : 'border-[#E0DDD9] bg-white text-ink-strong hover:bg-white',
+                      : 'border-neutral-50 bg-base-white text-ink-strong hover:bg-cream-dark',
                   )}
                 >
                   {filter.label}
                 </button>
               ))}
             </div>
-            <div className="flex flex-wrap gap-2">
-              <label className="flex h-10 w-full min-w-0 sm:w-[20rem] sm:flex-1 items-center gap-[10px] rounded-full border border-neutral-25 bg-white px-3.5 focus-within:outline-3 focus-within:outline-primary-200">
+            <div className="flex flex-wrap items-center gap-2 xl:shrink-0 xl:flex-nowrap">
+              <label className="flex h-10 w-full min-w-0 items-center gap-[10px] rounded-full border border-neutral-25 bg-white px-3.5 focus-within:outline-3 focus-within:outline-primary-200 sm:w-56 xl:w-60">
                 <span className="sr-only">Search customers</span>
                 <Search size={18} className="text-neutral-400" aria-hidden="true" />
                 <input
@@ -235,6 +291,7 @@ function UsersView({
         ) : !isLoading && visibleRows.length === 0 ? (
           hasActiveFilters ? (
             <EmptyState
+              illustration={<EmptyStateIllustration variant="search" />}
               heading="No matching customers"
               description="Try adjusting your search or clearing your active filters."
               actions={
@@ -254,6 +311,7 @@ function UsersView({
             />
           ) : (
             <EmptyState
+              illustration={<EmptyStateIllustration variant="transactions" />}
               heading="No customers yet"
               description="Registered customer accounts will appear here."
               className="min-h-[360px] px-6 py-14"
@@ -261,8 +319,8 @@ function UsersView({
           )
         ) : (
           <>
-            <div className="max-h-[420px] overflow-auto scrollbar-thin">
-              <table className="w-full min-w-[1120px] table-fixed border-collapse">
+            <div className="max-h-[420px] w-full overflow-auto overscroll-x-contain pr-2 pb-3 scrollbar-thin">
+              <table className="w-full min-w-[880px] table-fixed border-collapse">
                 <colgroup>
                   <col className="w-[36%]" />
                   <col className="w-[20%]" />

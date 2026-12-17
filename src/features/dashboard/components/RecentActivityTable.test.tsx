@@ -136,6 +136,7 @@ describe('RecentActivityTable', () => {
     const scrollWrapper = table.parentElement;
     expect(scrollWrapper?.className).toContain('overflow-auto');
     expect(scrollWrapper?.className).toContain('max-h-[420px]');
+    expect(scrollWrapper?.className).toContain('pb-3');
 
     const thead = table.querySelector('thead');
     expect(thead?.className).toContain('sticky');

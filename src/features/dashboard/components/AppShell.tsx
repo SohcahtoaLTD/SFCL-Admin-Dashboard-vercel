@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { AUTHENTICATION_FAILURE_EVENT } from '@/lib/auth-session-client';
 import { clearSession } from '@/lib/session';
+import { getDefaultReportingYear } from '@/lib/reporting-year';
+import { ReportingYearProvider } from '@/hooks/useReportingYear';
 import { Sidebar } from './Sidebar';
 import { TopBar, type TopBarProps } from './TopBar';
 
@@ -12,7 +14,16 @@ import { TopBar, type TopBarProps } from './TopBar';
  * Dashboard frame. From `lg` up the sidebar is a fixed column; below that it is a
  * slide-in drawer opened from the top bar's menu button, so content gets the full width.
  */
-function AppShell({ children, ...topBarProps }: TopBarProps & { children: ReactNode }) {
+function AppShell({
+  children,
+  initialReportingYear = getDefaultReportingYear(),
+  showAuditTrail = true,
+  ...topBarProps
+}: TopBarProps & {
+  initialReportingYear?: number;
+  showAuditTrail?: boolean;
+  children: ReactNode;
+}) {
   const router = useRouter();
   const [navOpen, setNavOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -37,23 +48,30 @@ function AppShell({ children, ...topBarProps }: TopBarProps & { children: ReactN
   }, [router]);
 
   return (
-    <div className="flex h-dvh overflow-x-hidden bg-cream">
-      <Sidebar open={navOpen} onClose={closeNav} returnFocusRef={menuButtonRef} />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden">
-        <TopBar
-          {...topBarProps}
-          onMenuClick={() => setNavOpen(true)}
-          menuOpen={navOpen}
-          menuButtonRef={menuButtonRef}
+    <ReportingYearProvider initialYear={initialReportingYear}>
+      <div className="flex h-dvh overflow-x-hidden bg-cream">
+        <Sidebar
+          open={navOpen}
+          onClose={closeNav}
+          returnFocusRef={menuButtonRef}
+          showAuditTrail={showAuditTrail}
         />
-        <main
-          data-dashboard-main
-          className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-cream-dark"
-        >
-          {children}
-        </main>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden">
+          <TopBar
+            {...topBarProps}
+            onMenuClick={() => setNavOpen(true)}
+            menuOpen={navOpen}
+            menuButtonRef={menuButtonRef}
+          />
+          <main
+            data-dashboard-main
+            className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto bg-cream-dark"
+          >
+            {children}
+          </main>
+        </div>
       </div>
-    </div>
+    </ReportingYearProvider>
   );
 }
 

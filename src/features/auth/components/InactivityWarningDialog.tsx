@@ -40,8 +40,8 @@ export function InactivityWarningDialog({
     >
       <DialogContent
         role="alertdialog"
+        size="confirmation"
         showCloseButton={false}
-        className="max-w-[calc(100%-2rem)] gap-0 rounded-3xl bg-cream-dark p-6 text-center shadow-xl sm:max-w-lg sm:p-10"
       >
         <DialogTitle className="font-display text-2xl font-bold leading-tight text-ink-strong">
           You&apos;ve been inactive

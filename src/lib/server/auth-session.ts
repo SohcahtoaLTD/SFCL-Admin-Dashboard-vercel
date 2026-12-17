@@ -2,9 +2,10 @@ import 'server-only';
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
+import { cache } from 'react';
 import { getPublicApiUrl } from '@/config/env';
 import { extractTokenPair } from '@/lib/server/auth-response';
-import { backendFetch } from '@/lib/server/backend-fetch';
+import { backendFetch, type BackendRequestInit } from '@/lib/server/backend-fetch';
 
 // `__Host-` cookies are host-only, Secure and Path=/, so a sibling subdomain
 // cannot plant or overwrite them. Browsers require Secure, hence production only.
@@ -319,7 +320,7 @@ export function resolveBackendUrl(path: string): URL | null {
 /** Shared server-side bearer transport: refreshes once, rotates both cookies, retries once. */
 export async function authenticatedServerFetch(
   path: string,
-  init: RequestInit = {},
+  init: BackendRequestInit = {},
 ): Promise<Response> {
   const store = await cookies();
   let accessToken: string | null = store.get(ACCESS_TOKEN_COOKIE)?.value ?? null;
@@ -465,6 +466,8 @@ export async function getServerUserId(): Promise<ServerUserLookup> {
 }
 
 export interface ServerUserProfile {
+  staffId: string;
+  email: string;
   firstName: string;
   fullName: string;
   role: string;
@@ -486,6 +489,65 @@ export function canChangeCustomerStatus(
 ): boolean {
   if (isSuperAdmin(profile)) return true;
   return profile.permissions.includes('customer:status:change');
+}
+
+export function canRequestKycCorrection(
+  profile: Pick<ServerUserProfile, 'userType' | 'permissions'>,
+): boolean {
+  if (isSuperAdmin(profile)) return true;
+  return profile.permissions.includes('customer-kyc:correct:request');
+}
+
+export function canApproveKycCorrection(
+  profile: Pick<ServerUserProfile, 'userType' | 'permissions'>,
+): boolean {
+  if (isSuperAdmin(profile)) return true;
+  return profile.permissions.includes('customer-kyc:correct:approve');
+}
+
+export function canReadAuditLogs(
+  profile: Pick<ServerUserProfile, 'userType' | 'permissions'>,
+): boolean {
+  if (isSuperAdmin(profile)) return true;
+  return profile.permissions.includes('audit-log:read');
+}
+
+export function canRequestAuditHold(
+  profile: Pick<ServerUserProfile, 'userType' | 'permissions'>,
+): boolean {
+  if (isSuperAdmin(profile)) return true;
+  return profile.permissions.includes('audit-log:hold:request');
+}
+
+export function canApproveAuditHold(
+  profile: Pick<ServerUserProfile, 'userType' | 'permissions'>,
+): boolean {
+  if (isSuperAdmin(profile)) return true;
+  return profile.permissions.includes('audit-log:hold:approve');
+}
+
+export function canReviewAccountClosure(
+  profile: Pick<ServerUserProfile, 'userType' | 'permissions'>,
+): boolean {
+  if (isSuperAdmin(profile)) return true;
+  return profile.permissions.includes('customer-closure:review');
+}
+
+export function canApproveAccountClosure(
+  profile: Pick<ServerUserProfile, 'userType' | 'permissions'>,
+): boolean {
+  if (isSuperAdmin(profile)) return true;
+  return profile.permissions.includes('customer-closure:approve');
+}
+
+export function canAccessAuditTrail(
+  profile: Pick<ServerUserProfile, 'userType' | 'permissions'>,
+): boolean {
+  return (
+    canReadAuditLogs(profile) ||
+    canRequestAuditHold(profile) ||
+    canApproveAuditHold(profile)
+  );
 }
 
 function readStringField(record: Record<string, unknown>, keys: string[]): string {
@@ -515,6 +577,8 @@ function readCurrentUserRole(record: Record<string, unknown>): string {
 }
 
 const EMPTY_SERVER_PROFILE: ServerUserProfile = {
+  staffId: '',
+  email: '',
   firstName: '',
   fullName: '',
   role: '',
@@ -525,8 +589,11 @@ const EMPTY_SERVER_PROFILE: ServerUserProfile = {
 /**
  * Resolves the signed-in admin's display name, role, user_type, and permissions
  * from `GET /api/user/admin/me`. Returns empty values when unavailable.
+ *
+ * Cached for one server render only, so a layout and its page share one call.
+ * Nothing is kept between requests or between staff members.
  */
-export async function getCurrentUserProfile(): Promise<ServerUserProfile> {
+export const getCurrentUserProfile = cache(async (): Promise<ServerUserProfile> => {
   try {
     const response = await authenticatedServerFetch('/api/user/admin/me');
     if (!response.ok) return EMPTY_SERVER_PROFILE;
@@ -539,6 +606,8 @@ export async function getCurrentUserProfile(): Promise<ServerUserProfile> {
     }
 
     const record = rawUser as Record<string, unknown>;
+    const staffId = readStringField(record, ['staffId', 'staff_id', 'id']);
+    const email = readStringField(record, ['email', 'staffEmail', 'staff_email']);
     const explicitFirst = readStringField(record, ['staffFirstName', 'first_name', 'firstName']);
     const explicitLast = readStringField(record, ['staffLastName', 'last_name', 'lastName']);
     const explicitFull = readStringField(record, ['fullName', 'full_name', 'name']);
@@ -551,8 +620,8 @@ export async function getCurrentUserProfile(): Promise<ServerUserProfile> {
       ? record.permissions.filter((item): item is string => typeof item === 'string')
       : [];
 
-    return { firstName, fullName, role, userType, permissions };
+    return { staffId, email, firstName, fullName, role, userType, permissions };
   } catch {
     return EMPTY_SERVER_PROFILE;
   }
-}
+});

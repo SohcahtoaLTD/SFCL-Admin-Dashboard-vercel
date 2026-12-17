@@ -3,7 +3,11 @@
 import { Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { DirectionBadge } from '@/components/ui/direction-badge';
-import { EmptyState, emptyStateActionVariants } from '@/components/ui/empty-state';
+import {
+  EmptyState,
+  EmptyStateIllustration,
+  emptyStateActionVariants,
+} from '@/components/ui/empty-state';
 import { CollectionLimitNotice } from '@/components/ui/collection-limit-notice';
 import { ErrorState } from '@/components/ui/error-state';
 import { Pagination } from '@/components/ui/pagination';
@@ -244,6 +248,7 @@ function TransactionsView({
         ) : !isLoading && visibleRows.length === 0 ? (
           hasActiveFilters ? (
             <EmptyState
+              illustration={<EmptyStateIllustration variant="search" />}
               heading="No matching transactions"
               description="Try adjusting your search keywords or clearing your filters."
               actions={
@@ -264,6 +269,7 @@ function TransactionsView({
             />
           ) : (
             <EmptyState
+              illustration={<EmptyStateIllustration variant="transactions" />}
               heading="No transactions yet"
               description="Customer transactions will appear here once recorded."
               className="min-h-[360px] px-6 py-14"
@@ -271,7 +277,7 @@ function TransactionsView({
           )
         ) : (
           <>
-            <div className="max-h-[420px] overflow-auto scrollbar-thin" aria-busy={isLoading}>
+            <div className="max-h-[420px] w-full overflow-auto overscroll-x-contain pr-2 pb-3 scrollbar-thin" aria-busy={isLoading}>
               <table className="w-full min-w-[1000px] table-fixed border-collapse">
                 <colgroup>
                   <col className="w-[28%]" />

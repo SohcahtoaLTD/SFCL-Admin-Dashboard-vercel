@@ -31,17 +31,21 @@ function useRetainedValue<T>(value: T | null): T | null {
 function DetailSheet({
   open,
   onOpenChange,
+  onCloseAutoFocus,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Runs when the panel has closed. Use it to return focus to what opened the panel. */
+  onCloseAutoFocus?: (event: Event) => void;
   children: ReactNode;
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         showCloseButton={false}
-        className="w-full max-w-[430px] gap-0 overflow-hidden border-l-0 bg-cream-dark p-0 text-ink-strong shadow-none"
+        onCloseAutoFocus={onCloseAutoFocus}
+        className="w-full max-w-[100vw] gap-0 overflow-hidden border-l-0 bg-cream-dark p-0 text-ink-strong shadow-none sm:max-w-[515px]"
       >
         {children}
       </SheetContent>
@@ -56,13 +60,28 @@ interface DetailSheetHeaderProps {
   badge?: ReactNode;
   subtitle?: string;
   closeLabel: string;
+  className?: string;
+  closeClassName?: string;
 }
 
-function DetailSheetHeader({ title, icon, badge, subtitle, closeLabel }: DetailSheetHeaderProps) {
+function DetailSheetHeader({
+  title,
+  icon,
+  badge,
+  subtitle,
+  closeLabel,
+  className,
+  closeClassName,
+}: DetailSheetHeaderProps) {
   const isIdentity = Boolean(icon);
 
   return (
-    <header className="flex shrink-0 items-center justify-between gap-3 border-b border-neutral-25 bg-cream px-5 py-4">
+    <header
+      className={cn(
+        'flex shrink-0 items-center justify-between gap-3 border-b border-neutral-25 bg-cream px-5 py-4',
+        className,
+      )}
+    >
       <div className="flex min-w-0 items-center gap-3">
         {icon && (
           <span
@@ -85,7 +104,7 @@ function DetailSheetHeader({ title, icon, badge, subtitle, closeLabel }: DetailS
             {badge}
           </div>
           {subtitle ? (
-            <SheetDescription className="mt-0.5 font-body text-[13px] leading-[140%] text-neutral-400">
+            <SheetDescription className="mt-0.5 font-body text-[13px] leading-[140%] [overflow-wrap:anywhere] text-neutral-400">
               {subtitle}
             </SheetDescription>
           ) : (
@@ -100,6 +119,7 @@ function DetailSheetHeader({ title, icon, badge, subtitle, closeLabel }: DetailS
           className={cn(
             'grid shrink-0 place-items-center rounded-full text-ink-strong transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary-500',
             isIdentity ? 'size-10 bg-black/[0.06] text-neutral-500 hover:bg-black/10' : 'size-10 hover:bg-black/5',
+            closeClassName,
           )}
         >
           <X size={20} strokeWidth={isIdentity ? 2 : 2.2} aria-hidden="true" />
@@ -157,13 +177,21 @@ interface DetailRowProps {
   value: ReactNode;
   /** Adds a copy icon that copies this text. */
   copyValue?: string;
+  /** `compact`: 13px text in a 47px row. */
+  size?: 'default' | 'compact';
 }
 
-function DetailRow({ label, value, copyValue }: DetailRowProps) {
+function DetailRow({ label, value, copyValue, size = 'default' }: DetailRowProps) {
+  const isCompact = size === 'compact';
   return (
-    <div className="flex items-start justify-between gap-4 border-b border-neutral-25 py-3.5 last:border-b-0">
-      <span className="shrink-0 font-body text-sm leading-[150%] font-normal text-[#8C847C]">{label}</span>
-      <span className="flex min-w-0 items-start justify-end gap-1.5 text-right font-body text-sm leading-[150%] font-bold text-ink-strong">
+    <div
+      className={cn(
+        'flex items-start justify-between gap-4 border-b border-neutral-25 font-body leading-[150%] last:border-b-0',
+        isCompact ? 'py-3.25 text-[13px]' : 'py-3.5 text-sm',
+      )}
+    >
+      <span className="shrink-0 font-normal text-[#8C847C]">{label}</span>
+      <span className="flex min-w-0 items-start justify-end gap-1.5 text-right font-bold text-ink-strong">
         <span className="min-w-0 [overflow-wrap:anywhere]">{value}</span>
         {copyValue && <CopyButton value={copyValue} label={label} className="-my-0.5" />}
       </span>

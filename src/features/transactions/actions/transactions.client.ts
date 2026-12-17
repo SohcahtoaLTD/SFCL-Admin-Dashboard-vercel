@@ -8,7 +8,6 @@ import type { PaginatedTransactions, Transaction, TransactionListParams } from '
 const BFF_TRANSACTIONS_PATH = '/api/authenticated/api/transactions/transaction';
 
 function safeClientErrorMessage(status: number): string {
-  if (status === 401) return 'Your session has expired. Please sign in again.';
   if (status === 403) return 'You do not have permission to view transactions.';
   return 'Unable to load transactions. Please try again.';
 }

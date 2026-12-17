@@ -3,6 +3,8 @@ import type {
   AdminUser,
   CustomerAccountDto,
   CustomerFreezeReasonCode,
+  CustomerKycDocument,
+  CustomerKycDocumentsResult,
   CustomerListParams,
   CustomerOverviewSummary,
   CustomerPaginationMetaDto,
@@ -13,6 +15,8 @@ import type {
   CustomerStatusHistoryItem,
   CustomerTabPage,
   FreezeCustomerResult,
+  KycCorrectionRecord,
+  KycCorrectionStatus,
   PaginatedCustomers,
   UnfreezeCustomerResult,
   UserStatus,
@@ -49,10 +53,33 @@ function toPositiveInt(value: unknown, fallback: number): number {
   return fallback;
 }
 
+/**
+ * Whether a customer's account is frozen. Any freeze signal counts: the
+ * `is_frozen` flag, a customer self-freeze, a `FROZEN` account status, or a
+ * freeze timestamp when the flag itself is missing.
+ */
+export function isCustomerFrozen(dto: {
+  is_frozen?: unknown;
+  frozen_by_customer?: unknown;
+  frozen_at?: unknown;
+  account_status?: unknown;
+}): boolean {
+  if (dto.is_frozen === true || dto.frozen_by_customer === true) return true;
+  if (typeof dto.account_status === 'string' && dto.account_status.trim().toUpperCase() === 'FROZEN') {
+    return true;
+  }
+  if (typeof dto.is_frozen === 'boolean') return false;
+  return typeof dto.frozen_at === 'string' && dto.frozen_at.trim().length > 0;
+}
+
 function normalizeCustomerStatus(dto: CustomerAccountDto): UserStatus {
   const status = dto.account_status?.trim().toUpperCase();
   if (status === 'ACTIVE') return 'active';
   if (
+    // Can't sign in: frozen, waiting on a closure decision, or closed.
+    status === 'FROZEN' ||
+    status === 'DELETION_REQUESTED' ||
+    status === 'CLOSED' ||
     status === 'BLOCKED' ||
     status === 'LOCKED' ||
     status === 'BANNED' ||
@@ -105,6 +132,8 @@ export function mapCustomerAccountDto(dto: CustomerAccountDto): AdminUser {
     phone: dto.phone?.trim() || '—',
     role: 'customer',
     status: normalizeCustomerStatus(dto),
+    isFrozen: isCustomerFrozen(dto),
+    frozenByCustomer: dto.frozen_by_customer === true,
     tier: deriveCustomerTier(dto),
     walletBalance: null,
     joinedDate: dto.created_at ?? dto.data_joined ?? '',
@@ -204,13 +233,20 @@ export function buildCustomerOverviewSummary(
   const activeCustomers = customers.filter((user) => user.status === 'active').length;
   const incompleteRegistrations = customers.filter((user) => user.status === 'pending').length;
   const inactiveCustomers = customers.filter((user) => user.status === 'suspended').length;
+  const frozenAccounts = customers.filter((user) => user.isFrozen).length;
+  const activeFrozenAccounts = customers.filter(
+    (user) => user.isFrozen && user.status === 'active',
+  ).length;
   const adminUsers = admins.length;
   const activeAdmins = admins.filter((admin) => admin.status === 'active').length;
 
   return {
+    totalCustomers: customers.length,
     activeCustomers,
     incompleteRegistrations,
     inactiveCustomers,
+    frozenAccounts,
+    activeFrozenAccounts,
     adminUsers,
     activeAdmins,
   };
@@ -233,10 +269,26 @@ export function parseCustomerOverviewReportResponse(payload: unknown): CustomerO
 
   const data = unwrapDataEnvelope(payload);
 
+  const activeCustomers = toCount(data.activeCustomers);
+  const incompleteRegistrations = toCount(data.incompleteRegistrations);
+  const inactiveCustomers = toCount(data.inactiveCustomers);
+  const rawTotal = data.totalCustomers ?? data.total;
+  const totalCustomers =
+    rawTotal !== undefined
+      ? toCount(rawTotal)
+      : activeCustomers + incompleteRegistrations + inactiveCustomers;
+  const rawFrozen = data.frozenAccounts ?? data.frozenCustomers ?? data.frozen;
+  const frozenAccounts = rawFrozen !== undefined ? toCount(rawFrozen) : undefined;
+  const rawActiveFrozen = data.activeFrozenAccounts ?? data.activeFrozenCustomers;
+  const activeFrozenAccounts = rawActiveFrozen !== undefined ? toCount(rawActiveFrozen) : undefined;
+
   return {
-    activeCustomers: toCount(data.activeCustomers),
-    incompleteRegistrations: toCount(data.incompleteRegistrations),
-    inactiveCustomers: toCount(data.inactiveCustomers),
+    totalCustomers,
+    activeCustomers,
+    incompleteRegistrations,
+    inactiveCustomers,
+    ...(frozenAccounts !== undefined ? { frozenAccounts } : {}),
+    ...(activeFrozenAccounts !== undefined ? { activeFrozenAccounts } : {}),
     adminUsers: toCount(data.adminUsers),
     activeAdmins: toCount(data.activeAdminUsers ?? data.activeAdmins),
   };
@@ -290,23 +342,46 @@ export function parseCustomerDetailResponse(payload: unknown): CustomerProfile {
   const inflows = isRecord(txnSummary.inflows) ? txnSummary.inflows : {};
   const outflows = isRecord(txnSummary.outflows) ? txnSummary.outflows : {};
 
+  const address =
+    readStr(profile, 'residential_address') ||
+    readStr(profile, 'address') ||
+    readStr(profile, 'home_address') ||
+    null;
+  const rawBvn = readStr(profile, 'bvn_masked') || readStr(profile, 'bvn');
+  const bvnMasked = rawBvn
+    ? rawBvn.includes('*')
+      ? rawBvn
+      : rawBvn.length >= 4
+        ? `${'*'.repeat(Math.max(4, rawBvn.length - 4))}${rawBvn.slice(-4)}`
+        : rawBvn
+    : null;
+
   return {
     user: {
       id,
       name: fullName,
+      firstName,
+      otherNames,
+      lastName,
       email: readStr(profile, 'email', '—'),
       phone: readStr(profile, 'phone', '—'),
       role: 'customer',
       status,
       rawStatus,
-      isFrozen:
-        typeof profile.is_frozen === 'boolean'
-          ? profile.is_frozen
-          : profile.frozen_by_customer === true,
+      isFrozen: isCustomerFrozen(profile),
       frozenByCustomer: profile.frozen_by_customer === true,
       frozenAt: readStr(profile, 'frozen_at') || null,
       frozenBy: readStr(profile, 'frozen_by') || null,
       frozenReason: readStr(profile, 'frozen_reason') || null,
+      frozenReference:
+        readStr(profile, 'freeze_reference') || readStr(profile, 'frozen_reference') || null,
+      frozenCallbackStatus:
+        readStr(profile, 'frozen_callback_status') || readStr(profile, 'callback_status') || null,
+      address,
+      dateOfBirth: readStr(profile, 'date_of_birth') || readStr(profile, 'dob') || null,
+      gender: readStr(profile, 'gender') || null,
+      nin: readStr(profile, 'nin') || null,
+      bvnMasked,
       tier: formatKycTier(profile.kyc_level, profile.kyc_level_name),
       walletBalance: null,
       joinedDate: readStr(profile, 'created_at'),
@@ -316,6 +391,7 @@ export function parseCustomerDetailResponse(payload: unknown): CustomerProfile {
     },
     customerRef,
     accountNumber,
+    address,
     bvnVerified: Boolean(profile.bvn_provided),
     lastLogin: readStr(profile, 'last_login') || readStr(profile, 'created_at'),
     accountBalance: 0,
@@ -610,4 +686,233 @@ export function parseFreezeCustomerResponse(payload: unknown): FreezeCustomerRes
 /** Parses `POST /api/user/admin/customers/:id/unfreeze` response. */
 export function parseUnfreezeCustomerResponse(payload: unknown): UnfreezeCustomerResult | null {
   return parseRestrictionEventResponse(payload);
+}
+
+const KYC_DOCUMENT_KIND_LABEL: Record<string, string> = {
+  IDENTIFICATION: 'Government ID',
+  PASSPORT_PHOTO: 'Passport photograph',
+  PROOF_OF_ADDRESS: 'Proof of address',
+  CAC: 'CAC registration documents',
+  CAC_DOCUMENT: 'CAC registration documents',
+  CAC_REGISTRATION: 'CAC registration documents',
+};
+
+const KYC_DOCUMENT_TYPE_LABEL: Record<string, string> = {
+  DRIVERS_LICENSE: "Driver's license",
+  NIN: 'NIN slip',
+  NIN_SLIP: 'NIN slip',
+  NATIONAL_ID: 'National ID',
+  INTERNATIONAL_PASSPORT: 'International passport',
+  VOTERS_CARD: "Voter's card",
+  UTILITY_BILL: 'Utility bill',
+  BANK_STATEMENT: 'Bank statement',
+};
+
+function formatKycEnumLabel(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function formatKycDocumentTitle(kind: string, documentType: string): string {
+  const kindKey = kind.trim().toUpperCase();
+  const typeKey = documentType.trim().toUpperCase();
+  const kindLabel = KYC_DOCUMENT_KIND_LABEL[kindKey] ?? (kind ? formatKycEnumLabel(kind) : 'KYC document');
+  if (!typeKey) return kindLabel;
+  const typeLabel = KYC_DOCUMENT_TYPE_LABEL[typeKey] ?? formatKycEnumLabel(documentType);
+  return `${kindLabel} · ${typeLabel}`;
+}
+
+function inferFileTypeFromName(fileName: string): string {
+  const match = /\.([a-z0-9]{2,5})$/i.exec(fileName.trim());
+  return match ? match[1].toUpperCase() : 'FILE';
+}
+
+function readSafeHttpUrl(record: Record<string, unknown>, key: string): string | null {
+  const value = readStr(record, key);
+  if (!value) return null;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/** Parses `GET /api/user/admin/customers/:id/documents`. */
+export function parseCustomerKycDocumentsResponse(payload: unknown): CustomerKycDocumentsResult {
+  if (!isRecord(payload)) {
+    return {
+      userId: '',
+      documentsId: null,
+      overallStatus: null,
+      documents: [],
+      linksExpireAt: null,
+    };
+  }
+
+  const data = unwrapDataEnvelope(payload);
+  const rawDocs = Array.isArray(data.documents) ? data.documents : [];
+  const documents: CustomerKycDocument[] = rawDocs.filter(isRecord).map((item, idx) => {
+    const kind = readStr(item, 'kind');
+    const documentType = readStr(item, 'documentType') || readStr(item, 'document_type');
+    const fileName =
+      readStr(item, 'fileName') ||
+      readStr(item, 'file_name') ||
+      `${(kind || 'document').toLowerCase()}-${idx + 1}`;
+    const uploadedRaw =
+      readStr(item, 'uploadedAt') ||
+      readStr(item, 'uploaded_at') ||
+      readStr(item, 'createdAt') ||
+      readStr(item, 'created_at');
+
+    return {
+      id: readStr(item, 'id') || `${kind || 'doc'}-${idx}`,
+      kind: kind || null,
+      documentType: documentType || null,
+      identificationNumber:
+        readStr(item, 'identificationNumber') || readStr(item, 'identification_number') || null,
+      verificationStatus:
+        readStr(item, 'verificationStatus') || readStr(item, 'verification_status') || null,
+      verifiedBy: readStr(item, 'verifiedBy') || readStr(item, 'verified_by') || null,
+      verifiedAt: readStr(item, 'verifiedAt') || readStr(item, 'verified_at') || null,
+      title: formatKycDocumentTitle(kind, documentType),
+      fileName,
+      fileType: readStr(item, 'fileType') || inferFileTypeFromName(fileName),
+      fileSize: readStr(item, 'fileSize') || readStr(item, 'file_size') || null,
+      uploadedAt: uploadedRaw ? formatShortDate(uploadedRaw) : null,
+      viewUrl: readSafeHttpUrl(item, 'viewUrl') ?? readSafeHttpUrl(item, 'view_url'),
+      downloadUrl: readSafeHttpUrl(item, 'downloadUrl') ?? readSafeHttpUrl(item, 'download_url'),
+    };
+  });
+
+  return {
+    userId: readStr(data, 'userId') || readStr(data, 'user_id'),
+    documentsId: readStr(data, 'documentsId') || readStr(data, 'documents_id') || null,
+    overallStatus: readStr(data, 'overallStatus') || readStr(data, 'overall_status') || null,
+    documents,
+    linksExpireAt: readStr(data, 'linksExpireAt') || readStr(data, 'links_expire_at') || null,
+  };
+}
+
+const KYC_CORRECTION_FIELD_LABELS: Record<string, string> = {
+  first_name: 'First name',
+  other_names: 'Other names',
+  last_name: 'Last name',
+  date_of_birth: 'Date of birth',
+  phone: 'Phone number',
+  address: 'Residential address',
+};
+
+export function formatKycCorrectionFieldLabel(field: string): string {
+  return (
+    KYC_CORRECTION_FIELD_LABELS[field] ??
+    field
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, (letter) => letter.toUpperCase())
+  );
+}
+
+function normalizeKycCorrectionStatus(raw: string): KycCorrectionStatus {
+  const upper = raw.trim().toUpperCase();
+  if (upper === 'APPLIED' || upper === 'REJECTED') return upper;
+  return 'PENDING';
+}
+
+function readStringValueMap(raw: unknown): Record<string, string | null> {
+  if (!isRecord(raw)) return {};
+  const result: Record<string, string | null> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (value === null || value === undefined) {
+      result[key] = null;
+    } else if (typeof value === 'string') {
+      result[key] = value;
+    } else if (typeof value === 'number' || typeof value === 'boolean') {
+      result[key] = String(value);
+    }
+  }
+  return result;
+}
+
+function parseKycCorrectionItem(raw: Record<string, unknown>): KycCorrectionRecord {
+  const customerObj = isRecord(raw.user)
+    ? raw.user
+    : isRecord(raw.customer)
+      ? raw.customer
+      : null;
+  const customerNameFromNested = customerObj
+    ? [
+        readStr(customerObj, 'first_name') || readStr(customerObj, 'firstName'),
+        readStr(customerObj, 'other_names') || readStr(customerObj, 'otherNames'),
+        readStr(customerObj, 'last_name') || readStr(customerObj, 'lastName'),
+      ]
+        .filter(Boolean)
+        .join(' ') || readStr(customerObj, 'name')
+    : '';
+  const customerName =
+    readStr(raw, 'customer_name') ||
+    readStr(raw, 'customerName') ||
+    customerNameFromNested ||
+    null;
+
+  return {
+    id: readStr(raw, 'id'),
+    userId: readStr(raw, 'user_id') || readStr(raw, 'userId'),
+    customerName,
+    status: normalizeKycCorrectionStatus(readStr(raw, 'status')),
+    previousValues: readStringValueMap(raw.previous_values ?? raw.previousValues),
+    newValues: readStringValueMap(raw.new_values ?? raw.newValues),
+    reason: readStr(raw, 'reason'),
+    evidenceRef: readStr(raw, 'evidence_ref') || readStr(raw, 'evidenceRef'),
+    requestedBy: readStr(raw, 'requested_by') || readStr(raw, 'requestedBy'),
+    requestedByName:
+      readStr(raw, 'requested_by_name') || readStr(raw, 'requestedByName') || null,
+    requestedByEmail: readStr(raw, 'requested_by_email') || readStr(raw, 'requestedByEmail'),
+    reviewedBy: readStr(raw, 'reviewed_by') || readStr(raw, 'reviewedBy') || null,
+    reviewedByEmail:
+      readStr(raw, 'reviewed_by_email') || readStr(raw, 'reviewedByEmail') || null,
+    reviewedAt: readStr(raw, 'reviewed_at') || readStr(raw, 'reviewedAt') || null,
+    reviewNote: readStr(raw, 'review_note') || readStr(raw, 'reviewNote') || null,
+    createdAt: readStr(raw, 'created_at') || readStr(raw, 'createdAt'),
+    updatedAt: readStr(raw, 'updated_at') || readStr(raw, 'updatedAt'),
+  };
+}
+
+/** Parses `{ success, data }` for a single KYC correction record. */
+export function parseKycCorrectionResponse(payload: unknown): KycCorrectionRecord {
+  if (!isRecord(payload)) {
+    throw new Error('Unable to process KYC correction response. Please try again.');
+  }
+  const data = unwrapDataEnvelope(payload);
+  return parseKycCorrectionItem(data);
+}
+
+/** Parses `{ success, data: [...] }` from `GET /api/user/admin/kyc-corrections`. */
+export function parseKycCorrectionsListResponse(payload: unknown): KycCorrectionRecord[] {
+  if (Array.isArray(payload)) {
+    return payload.filter(isRecord).map(parseKycCorrectionItem);
+  }
+  if (!isRecord(payload)) return [];
+  const data = payload.data;
+  if (Array.isArray(data)) {
+    return data.filter(isRecord).map(parseKycCorrectionItem);
+  }
+  if (isRecord(data)) {
+    const nested = Array.isArray(data.data)
+      ? data.data
+      : Array.isArray(data.items)
+        ? data.items
+        : Array.isArray(data.corrections)
+          ? data.corrections
+          : [];
+    return nested.filter(isRecord).map(parseKycCorrectionItem);
+  }
+  return [];
 }

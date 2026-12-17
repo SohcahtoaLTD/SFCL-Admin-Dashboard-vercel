@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useReportingYear } from '@/hooks/useReportingYear';
 import { DEFAULT_INVESTMENTS_PER_PAGE } from '../mappers';
 import {
   DEFAULT_INVESTMENT_FILTERS,
@@ -23,6 +24,8 @@ export interface UseInvestmentsTableOptions {
  * RUNNING/ENDED (not Active/Matured/Liquidated) to filter by status.
  */
 export function useInvestmentsTable({ investments }: UseInvestmentsTableOptions) {
+  const { startDate: yearStartDate, endDate: yearEndDate, hasProvider: hasYearProvider } =
+    useReportingYear();
   const [statusBucket, setStatusBucketState] = useState<InvestmentStatusBucket>('all');
   const [product, setProductState] = useState<string>('all');
   const [search, setSearchState] = useState('');
@@ -50,9 +53,23 @@ export function useInvestmentsTable({ investments }: UseInvestmentsTableOptions)
     setPage(1);
   }
 
+  const effectiveFilters = useMemo<InvestmentFilters>(
+    () =>
+      hasYearProvider && filters.dateRange === 'all'
+        ? { ...filters, dateRange: 'custom', dateFrom: yearStartDate, dateTo: yearEndDate }
+        : filters,
+    [filters, hasYearProvider, yearEndDate, yearStartDate],
+  );
+
   const filtered = useMemo(
-    () => filterInvestments(investments, { statusBucket, product, search, filters }),
-    [investments, statusBucket, product, search, filters],
+    () =>
+      filterInvestments(investments, {
+        statusBucket,
+        product,
+        search,
+        filters: effectiveFilters,
+      }),
+    [investments, statusBucket, product, search, effectiveFilters],
   );
 
   const { page: currentPage, pageCount, visibleRows, startItem, endItem } = useMemo(

@@ -84,6 +84,7 @@ describe('LoansView', () => {
       'Approved',
       'Active',
       'Declined',
+      'Withdrawn',
       'Matured',
       'Loan statements0, 0 pending',
     ]);
