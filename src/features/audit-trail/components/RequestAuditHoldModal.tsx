@@ -289,7 +289,7 @@ export function RequestAuditHoldModal({
               aria-invalid={Boolean(reasonError) || undefined}
               aria-describedby={reasonError ? reasonErrorId : undefined}
               {...form.register('reason')}
-              className="w-full rounded-control border border-neutral-50 bg-base-white px-4 py-3 font-body text-sm font-medium text-ink-strong outline-none transition-colors placeholder:text-neutral-300 focus:border-primary-500 disabled:opacity-60"
+              className="w-full rounded-lg border border-neutral-50 bg-base-white px-4 py-3 font-body text-sm font-medium text-ink-strong outline-none transition-colors placeholder:text-neutral-300 focus:border-primary-500 disabled:opacity-60"
             />
             {reasonError ? (
               <p id={reasonErrorId} role="alert" className="text-sm text-destructive">

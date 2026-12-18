@@ -55,7 +55,7 @@ function ControlledOtpInput<TFieldValues extends FieldValues>({
             <InputOTPSlot
               key={index}
               index={index}
-              className="h-[51px] w-[calc((100%-1.5625rem)/6)] min-w-0 max-w-14.5 shrink !rounded-[12px] !border-neutral-25 bg-base-white px-4 py-[13px] data-[active=true]:!border-primary data-[active=true]:ring-primary/30 lg:h-14 lg:w-14.5 lg:max-w-none lg:!rounded-lg"
+              className="h-[51px] w-[calc((100%-1.5625rem)/6)] min-w-0 max-w-14.5 shrink !rounded-lg !border-neutral-25 bg-base-white px-4 py-[13px] data-[active=true]:!border-primary data-[active=true]:ring-primary/30 lg:h-14 lg:w-14.5 lg:max-w-none"
             />
           ))}
         </InputOTPGroup>

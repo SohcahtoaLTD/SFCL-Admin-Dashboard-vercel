@@ -213,7 +213,7 @@ function DatePicker({
           aria-required={ariaRequired}
           data-required={ariaRequired || undefined}
           className={cn(
-            'flex h-auto w-full items-center justify-between gap-2 rounded-control border border-neutral-25 bg-background px-4 py-control-block font-body text-base leading-none font-medium tracking-normal text-foreground outline-none transition-[border-color,box-shadow] duration-200 data-[state=open]:border-primary data-[state=open]:ring-4 data-[state=open]:ring-primary-100 focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary-100 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-neutral-25 disabled:text-neutral-400 data-[invalid=true]:border-destructive data-[invalid=true]:ring-4 data-[invalid=true]:ring-error-100',
+            'flex h-auto w-full items-center justify-between gap-2 rounded-lg border border-neutral-25 bg-background px-4 py-control-block font-body text-base leading-none font-medium tracking-normal text-foreground outline-none transition-[border-color,box-shadow] duration-200 data-[state=open]:border-primary data-[state=open]:ring-4 data-[state=open]:ring-primary-100 focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary-100 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-neutral-25 disabled:text-neutral-400 data-[invalid=true]:border-destructive data-[invalid=true]:ring-4 data-[invalid=true]:ring-error-100',
             className,
           )}
         >

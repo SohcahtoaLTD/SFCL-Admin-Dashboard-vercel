@@ -13,8 +13,9 @@ vi.mock('@/features/loans/server', () => {
   const isLeaseLoan = (loan: { category?: string; product: string }) =>
     loan.category ? loan.category === 'LEASE' : loan.product === 'Lease';
   return {
-    collectAllLoanPages: async (fetchPage: (page: number, perPage: number) => Promise<{ data: unknown[] }>) =>
-      (await fetchPage(1, 100)).data,
+    collectAllLoanPages: async (
+      fetchPage: (page: number, perPage: number) => Promise<{ data: unknown[] }>,
+    ) => (await fetchPage(1, 100)).data,
     getDemoLoans: () => [],
     getLoans,
     isLeaseLoan,
@@ -22,8 +23,13 @@ vi.mock('@/features/loans/server', () => {
   };
 });
 
-const { getCustomerActivity, getCustomerProfile, getPendingKycCorrections, MAX_CORRECTION_NAME_LOOKUPS } =
-  await import('./users');
+const {
+  getCustomerActivity,
+  getCustomerProfile,
+  getFrozenCustomerCount,
+  getPendingKycCorrections,
+  MAX_CORRECTION_NAME_LOOKUPS,
+} = await import('./users');
 
 const EMAIL = 'ada@example.com';
 
@@ -31,7 +37,9 @@ describe('getCustomerActivity', () => {
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     getTransactions.mockResolvedValue({ data: [{ id: 't1', customerEmail: EMAIL }] });
-    getInvestments.mockResolvedValue({ data: [{ id: 'i1', customerEmail: 'other@example.com', userId: 'u-1' }] });
+    getInvestments.mockResolvedValue({
+      data: [{ id: 'i1', customerEmail: 'other@example.com', userId: 'u-1' }],
+    });
     getLoans.mockResolvedValue({ data: [{ id: 'l1', customerEmail: ' ADA@example.com ' }] });
   });
 
@@ -84,7 +92,10 @@ describe('getCustomerProfile 404 handling', () => {
   it('falls back to customer list record when detail endpoint returns JSON 404 for an incomplete customer', async () => {
     authenticatedServerFetch
       .mockResolvedValueOnce(
-        Response.json({ success: false, error: { message: 'Customer not found' } }, { status: 404 }),
+        Response.json(
+          { success: false, error: { message: 'Customer not found' } },
+          { status: 404 },
+        ),
       )
       .mockResolvedValueOnce(
         Response.json({
@@ -170,5 +181,42 @@ describe('getPendingKycCorrections customer names', () => {
       String(path).startsWith('/api/user/admin/customers/'),
     );
     expect(lookups).toHaveLength(MAX_CORRECTION_NAME_LOOKUPS);
+  });
+});
+
+describe('getFrozenCustomerCount', () => {
+  afterEach(() => {
+    authenticatedServerFetch.mockReset();
+  });
+
+  it("uses the customer report's frozen count when it has one", async () => {
+    authenticatedServerFetch.mockResolvedValueOnce(
+      Response.json({ data: { total: 45, frozen: 3 } }),
+    );
+
+    await expect(getFrozenCustomerCount()).resolves.toBe(3);
+    expect(authenticatedServerFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('otherwise reads the total from one frozen-only list request', async () => {
+    authenticatedServerFetch
+      .mockResolvedValueOnce(new Response('', { status: 503 }))
+      .mockResolvedValueOnce(
+        Response.json({ data: { data: [{ id: 'u-1' }], meta: { total: 4, last_page: 4 } } }),
+      );
+
+    await expect(getFrozenCustomerCount()).resolves.toBe(4);
+    expect(authenticatedServerFetch).toHaveBeenCalledTimes(2);
+    expect(authenticatedServerFetch).toHaveBeenLastCalledWith(
+      '/api/user/user/all?page=1&per_page=1&user_type=USER&is_frozen=true',
+    );
+  });
+
+  it('returns null when neither source can be read', async () => {
+    authenticatedServerFetch
+      .mockResolvedValueOnce(new Response('', { status: 503 }))
+      .mockResolvedValueOnce(new Response('', { status: 400 }));
+
+    await expect(getFrozenCustomerCount()).resolves.toBeNull();
   });
 });

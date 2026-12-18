@@ -22,6 +22,7 @@ import {
   parseCustomerStatusHistoryResponse,
   parseCustomerTransactionsTabResponse,
   parseCustomersResponse,
+  parseCustomersTotal,
   parseKycCorrectionsListResponse,
 } from '../mappers';
 import type { Investment } from '@/features/investments';
@@ -43,12 +44,72 @@ import { authenticatedServerFetch } from '@/lib/server/auth-session';
  * realistic subset of customers.
  */
 const DUMMY_USERS: AdminUser[] = [
-  { id: 'usr_201', name: 'Chinedu Okafor', email: 'chinedu.okafor@gmail.com', phone: '+234 8015469976', role: 'customer', status: 'active', tier: 'Tier 2', walletBalance: 35379, joinedDate: '2026-10-22T09:00:00+01:00' },
-  { id: 'usr_202', name: 'Funmi Adeyemi', email: 'funmi.adeyemi@gmail.com', phone: '+234 8044393586', role: 'customer', status: 'active', tier: 'Tier 2', walletBalance: 240312, joinedDate: '2026-10-22T09:00:00+01:00' },
-  { id: 'usr_203', name: 'Ibrahim Musa', email: 'ibrahim.musa@gmail.com', phone: '+234 8086855209', role: 'customer', status: 'active', tier: 'Tier 2', walletBalance: 1422581, joinedDate: '2026-10-19T09:00:00+01:00' },
-  { id: 'usr_204', name: 'Ngozi Eze', email: 'ngozi.eze@gmail.com', phone: '+234 8043290490', role: 'customer', status: 'active', tier: 'Tier 2', walletBalance: 1287022, joinedDate: '2026-10-17T09:00:00+01:00' },
-  { id: 'usr_205', name: 'Tunde Bakare', email: 'tunde.bakare@gmail.com', phone: '+234 8057640751', role: 'customer', status: 'active', tier: 'Tier 1', walletBalance: 2957332, joinedDate: '2026-10-16T09:00:00+01:00' },
-  { id: 'usr_206', name: 'Aisha Bello', email: 'aisha.bello@gmail.com', phone: '+234 8036267654', role: 'customer', status: 'active', tier: 'Tier 2', walletBalance: 1406195, joinedDate: '2026-10-15T09:00:00+01:00' },
+  {
+    id: 'usr_201',
+    name: 'Chinedu Okafor',
+    email: 'chinedu.okafor@gmail.com',
+    phone: '+234 8015469976',
+    role: 'customer',
+    status: 'active',
+    tier: 'Tier 2',
+    walletBalance: 35379,
+    joinedDate: '2026-10-22T09:00:00+01:00',
+  },
+  {
+    id: 'usr_202',
+    name: 'Funmi Adeyemi',
+    email: 'funmi.adeyemi@gmail.com',
+    phone: '+234 8044393586',
+    role: 'customer',
+    status: 'active',
+    tier: 'Tier 2',
+    walletBalance: 240312,
+    joinedDate: '2026-10-22T09:00:00+01:00',
+  },
+  {
+    id: 'usr_203',
+    name: 'Ibrahim Musa',
+    email: 'ibrahim.musa@gmail.com',
+    phone: '+234 8086855209',
+    role: 'customer',
+    status: 'active',
+    tier: 'Tier 2',
+    walletBalance: 1422581,
+    joinedDate: '2026-10-19T09:00:00+01:00',
+  },
+  {
+    id: 'usr_204',
+    name: 'Ngozi Eze',
+    email: 'ngozi.eze@gmail.com',
+    phone: '+234 8043290490',
+    role: 'customer',
+    status: 'active',
+    tier: 'Tier 2',
+    walletBalance: 1287022,
+    joinedDate: '2026-10-17T09:00:00+01:00',
+  },
+  {
+    id: 'usr_205',
+    name: 'Tunde Bakare',
+    email: 'tunde.bakare@gmail.com',
+    phone: '+234 8057640751',
+    role: 'customer',
+    status: 'active',
+    tier: 'Tier 1',
+    walletBalance: 2957332,
+    joinedDate: '2026-10-16T09:00:00+01:00',
+  },
+  {
+    id: 'usr_206',
+    name: 'Aisha Bello',
+    email: 'aisha.bello@gmail.com',
+    phone: '+234 8036267654',
+    role: 'customer',
+    status: 'active',
+    tier: 'Tier 2',
+    walletBalance: 1406195,
+    joinedDate: '2026-10-15T09:00:00+01:00',
+  },
 ];
 
 function makeMockUsers(
@@ -59,7 +120,10 @@ function makeMockUsers(
 ): AdminUser[] {
   return Array.from({ length: count }, (_, index) => {
     const sequence = startId + index;
-    const label = role === 'admin' ? `Admin User ${index + 1}` : `Customer ${String(index + 1).padStart(3, '0')}`;
+    const label =
+      role === 'admin'
+        ? `Admin User ${index + 1}`
+        : `Customer ${String(index + 1).padStart(3, '0')}`;
 
     return {
       id: `usr_${sequence}`,
@@ -99,7 +163,7 @@ export async function getCustomers(params: CustomerListParams = {}): Promise<Pag
     params.per_page && params.per_page > 0 ? params.per_page : DEFAULT_CUSTOMERS_PER_PAGE;
 
   if (isLiveUsersApi()) {
-    const query = buildCustomersQueryString({ page, per_page: perPage });
+    const query = buildCustomersQueryString({ page, per_page: perPage, user_type: 'USER' });
     const response = await authenticatedServerFetch(`/api/user/user/all?${query}`);
     if (!response.ok) {
       throw new Error('Unable to load customers. Please try again.');
@@ -175,6 +239,34 @@ export async function getCustomerOverviewSummary(
   }
 
   return parseCustomerOverviewReportResponse(payload);
+}
+
+/**
+ * Counts frozen customers. Uses the customer report's count when it has one, otherwise asks
+ * the customer list for frozen customers only and reads its total. Returns null when neither
+ * source can be read.
+ */
+export async function getFrozenCustomerCount(): Promise<number | null> {
+  const overview = await getCustomerOverviewSummary().catch(() => null);
+  if (typeof overview?.frozenAccounts === 'number') return overview.frozenAccounts;
+
+  if (!isLiveUsersApi()) {
+    return MOCK_CUSTOMERS.filter((customer) => customer.isFrozen).length;
+  }
+
+  try {
+    const query = buildCustomersQueryString({
+      page: 1,
+      per_page: 1,
+      user_type: 'USER',
+      is_frozen: true,
+    });
+    const response = await authenticatedServerFetch(`/api/user/user/all?${query}`);
+    if (!response.ok) return null;
+    return parseCustomersTotal(await response.json());
+  } catch {
+    return null;
+  }
 }
 
 export async function getUsers(): Promise<AdminUser[]> {
@@ -277,7 +369,9 @@ export async function getCustomerProfile(id: string): Promise<CustomerProfile | 
 
   let response: Response;
   try {
-    response = await authenticatedServerFetch(`/api/user/admin/customers/${encodeURIComponent(id)}`);
+    response = await authenticatedServerFetch(
+      `/api/user/admin/customers/${encodeURIComponent(id)}`,
+    );
   } catch {
     throw new Error('Unable to load customer profile. Please try again.');
   }

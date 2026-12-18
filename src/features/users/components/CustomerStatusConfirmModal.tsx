@@ -145,7 +145,7 @@ function CustomerStatusConfirmationDialog({
               onChange={(event) => onReasonChange(event.target.value)}
               placeholder={config.placeholder}
               className={cn(
-                'w-full rounded-xl border bg-base-white px-3.5 py-2.5 font-body text-sm text-ink-strong placeholder:text-neutral-300 focus-visible:outline-2 focus-visible:outline-primary-500 disabled:cursor-not-allowed disabled:opacity-60',
+                'w-full rounded-lg border bg-base-white px-3.5 py-2.5 font-body text-sm text-ink-strong placeholder:text-neutral-300 focus-visible:outline-2 focus-visible:outline-primary-500 disabled:cursor-not-allowed disabled:opacity-60',
                 error ? 'border-error-500' : 'border-neutral-50',
               )}
             />
@@ -237,8 +237,9 @@ export function FreezeCustomerModal({
 
   const activePresetId =
     selectedPresetId ??
-    FREEZE_REASON_PRESETS.find((preset) => preset.reasonCode === reasonCode && reason === preset.label)
-      ?.id ??
+    FREEZE_REASON_PRESETS.find(
+      (preset) => preset.reasonCode === reasonCode && reason === preset.label,
+    )?.id ??
     null;
 
   function handleSelectPreset(preset: FreezeReasonPreset) {
@@ -333,13 +334,17 @@ export function FreezeCustomerModal({
               }
               placeholder="e.g. Account was traced with fraudulent activities"
               className={cn(
-                'min-h-[132px] resize-none rounded-xl border bg-base-white px-4 py-3 font-body text-sm text-ink-strong placeholder:text-neutral-300 focus-visible:border-primary-500 focus-visible:ring-2 focus-visible:ring-primary-100 disabled:cursor-not-allowed disabled:opacity-60',
+                'min-h-[132px] resize-none rounded-lg border bg-base-white px-4 py-3 font-body text-sm text-ink-strong placeholder:text-neutral-300 focus-visible:border-primary-500 focus-visible:ring-2 focus-visible:ring-primary-100 disabled:cursor-not-allowed disabled:opacity-60',
                 error ? 'border-error-500' : 'border-neutral-50',
               )}
             />
             <div className="flex items-start justify-between gap-3">
               {error ? (
-                <p id={errorId} role="alert" className="font-body text-xs font-medium text-error-600">
+                <p
+                  id={errorId}
+                  role="alert"
+                  className="font-body text-xs font-medium text-error-600"
+                >
                   {error}
                 </p>
               ) : (

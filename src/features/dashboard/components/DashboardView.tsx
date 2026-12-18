@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import { getOpenAccountClosures } from '@/features/account-closures/server';
 import { getPendingAuditHolds } from '@/features/audit-trail/server';
-import { getPendingKycCorrections } from '@/features/users/server';
+import { getFrozenCustomerCount, getPendingKycCorrections } from '@/features/users/server';
 import {
   canAccessAuditTrail,
   canApproveAccountClosure,
@@ -84,6 +84,11 @@ async function NeedsAttentionSection() {
         ? getOpenAccountClosures()
         : Promise.resolve({ records: [], customers: {}, unavailable: false }),
     ]);
+  // Some dashboard responses leave out the frozen count, so count the customers instead.
+  const frozenAccounts =
+    typeof needsAttention.frozenAccounts === 'number'
+      ? needsAttention.frozenAccounts
+      : await getFrozenCustomerCount();
 
   return (
     <NeedsAttentionPanel
@@ -92,9 +97,9 @@ async function NeedsAttentionSection() {
         kycCorrectionsPending: pendingCorrections.length,
         legalHoldsPending: pendingLegalHolds.length,
         accountClosuresOpen: openClosures.unavailable ? null : openClosures.records.length,
-        // Only the dashboard endpoint is trusted for these. A missing count shows 0.
+        // A missing count shows 0.
         loanWithdrawalRequests: needsAttention.loanWithdrawalRequests ?? 0,
-        frozenAccounts: needsAttention.frozenAccounts ?? 0,
+        frozenAccounts: frozenAccounts ?? 0,
         openSupportRequests: needsAttention.openSupportRequests ?? 0,
         failedTransactions: needsAttention.failedTransactions ?? 0,
       }}

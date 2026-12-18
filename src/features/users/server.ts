@@ -11,6 +11,7 @@ export {
   getCustomerStatusHistory,
   getCustomerTransactionsTab,
   getCustomers,
+  getFrozenCustomerCount,
   getPendingKycCorrections,
   getUsers,
   isLiveUsersApi,

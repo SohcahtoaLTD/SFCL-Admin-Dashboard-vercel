@@ -149,4 +149,24 @@ describe('useUsersTable loading', () => {
     act(() => result.current.setStatus('frozen'));
     expect(result.current.rows.map((user) => user.id)).toEqual(['usr_1', 'usr_2']);
   });
+
+  it('keeps frozen accounts out of the active tab', async () => {
+    const frozen = { ...makeUser(1, 'active'), isFrozen: true, frozenByCustomer: true };
+    const active = makeUser(2, 'active');
+    vi.mocked(usersClient.fetchAllCustomersClient).mockResolvedValue({
+      items: [frozen, active],
+      truncated: false,
+    });
+    vi.mocked(usersClient.fetchCustomerOverviewClient).mockResolvedValue(OVERVIEW);
+
+    const { result } = renderHook(() =>
+      useUsersTable({ isLiveApi: true, initialStatus: 'active' }),
+    );
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.rows.map((user) => user.id)).toEqual(['usr_2']);
+
+    act(() => result.current.setStatus('all'));
+    expect(result.current.rows.map((user) => user.id)).toEqual(['usr_1', 'usr_2']);
+  });
 });

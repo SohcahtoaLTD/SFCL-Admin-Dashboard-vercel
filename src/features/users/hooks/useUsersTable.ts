@@ -205,6 +205,9 @@ export function useUsersTable({
         if (!user.isFrozen) return false;
       } else if (status !== 'all' && user.status !== status) {
         return false;
+      } else if (status === 'active' && user.isFrozen) {
+        // A frozen account can't be used, so it isn't active even when its status says so.
+        return false;
       }
 
       if (

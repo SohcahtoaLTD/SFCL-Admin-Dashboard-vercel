@@ -65,7 +65,10 @@ export function isCustomerFrozen(dto: {
   account_status?: unknown;
 }): boolean {
   if (dto.is_frozen === true || dto.frozen_by_customer === true) return true;
-  if (typeof dto.account_status === 'string' && dto.account_status.trim().toUpperCase() === 'FROZEN') {
+  if (
+    typeof dto.account_status === 'string' &&
+    dto.account_status.trim().toUpperCase() === 'FROZEN'
+  ) {
     return true;
   }
   if (typeof dto.is_frozen === 'boolean') return false;
@@ -73,7 +76,11 @@ export function isCustomerFrozen(dto: {
 }
 
 function normalizeCustomerStatus(dto: CustomerAccountDto): UserStatus {
+  // The customer report counts an unfinished sign-up as incomplete whatever its status.
+  if (dto.registration_complete === false) return 'pending';
   const status = dto.account_status?.trim().toUpperCase();
+  // A finished sign-up that isn't active is inactive, matching the report's count.
+  if (dto.registration_complete === true && status === 'INACTIVE') return 'suspended';
   if (status === 'ACTIVE') return 'active';
   if (
     // Can't sign in: frozen, waiting on a closure decision, or closed.
@@ -99,6 +106,9 @@ function normalizeCustomerStatus(dto: CustomerAccountDto): UserStatus {
 }
 
 function deriveCustomerTier(dto: CustomerAccountDto): string | null {
+  if (typeof dto.kyc_tier === 'number') {
+    return dto.kyc_tier > 0 ? `Tier ${Math.min(3, Math.floor(dto.kyc_tier))}` : null;
+  }
   const hasBvn = Boolean(dto.bvn?.trim());
   const hasNin = Boolean(dto.nin?.trim());
   const docsVerified = dto.documents_verified?.trim().toUpperCase() === 'VERIFIED';
@@ -118,6 +128,8 @@ export function buildCustomersQueryString(params: CustomerListParams = {}): stri
 
   query.set('page', String(page));
   query.set('per_page', String(perPage));
+  if (params.user_type) query.set('user_type', params.user_type);
+  if (typeof params.is_frozen === 'boolean') query.set('is_frozen', String(params.is_frozen));
   return query.toString();
 }
 
@@ -133,18 +145,23 @@ export function mapCustomerAccountDto(dto: CustomerAccountDto): AdminUser {
     role: 'customer',
     status: normalizeCustomerStatus(dto),
     isFrozen: isCustomerFrozen(dto),
-    frozenByCustomer: dto.frozen_by_customer === true,
+    frozenByCustomer:
+      dto.frozen_by_customer === true ||
+      (dto.frozen_by_customer == null && Boolean(dto.frozen_by) && dto.frozen_by === dto.id),
     tier: deriveCustomerTier(dto),
     walletBalance: null,
     joinedDate: dto.created_at ?? dto.data_joined ?? '',
     lastLogin: dto.last_login ?? null,
     customerRef: dto.user_txn_ref ?? null,
-    bvnVerified: Boolean(dto.bvn?.trim()),
+    bvnVerified:
+      typeof dto.bvn_verified === 'boolean' ? dto.bvn_verified : Boolean(dto.bvn?.trim()),
   };
 }
 
 export function mapAdminStaffDto(dto: AdminStaffDto): AdminUser {
-  const fullName = [dto.staffFirstName?.trim(), dto.staffLastName?.trim()].filter(Boolean).join(' ');
+  const fullName = [dto.staffFirstName?.trim(), dto.staffLastName?.trim()]
+    .filter(Boolean)
+    .join(' ');
   const email = dto.staffEmail?.trim() || '—';
   const accountStatus = dto.account_status?.trim().toUpperCase();
   const isSuspended =
@@ -168,6 +185,18 @@ export function mapAdminStaffDto(dto: AdminStaffDto): AdminUser {
   };
 }
 
+/**
+ * The total the customer list reports in `meta.total`, or null when the response has none.
+ * Unlike `parseCustomersResponse`, it never falls back to counting the rows on the page.
+ */
+export function parseCustomersTotal(payload: unknown): number | null {
+  if (!isRecord(payload)) return null;
+  const envelope = unwrapDataEnvelope(payload);
+  const meta = isRecord(envelope.meta) ? (envelope.meta as CustomerPaginationMetaDto) : undefined;
+  const total = meta?.total;
+  return typeof total === 'number' && Number.isInteger(total) && total >= 0 ? total : null;
+}
+
 export function parseCustomersResponse(
   payload: unknown,
   requestedPage = 1,
@@ -186,8 +215,12 @@ export function parseCustomersResponse(
   const envelope = unwrapDataEnvelope(payload);
   const rawItems = Array.isArray(envelope.data) ? envelope.data : [];
 
-  const items = rawItems.filter(isRecord).map((item) => mapCustomerAccountDto(item as unknown as CustomerAccountDto));
-  const rawMeta = isRecord(envelope.meta) ? (envelope.meta as CustomerPaginationMetaDto) : undefined;
+  const items = rawItems
+    .filter(isRecord)
+    .map((item) => mapCustomerAccountDto(item as unknown as CustomerAccountDto));
+  const rawMeta = isRecord(envelope.meta)
+    ? (envelope.meta as CustomerPaginationMetaDto)
+    : undefined;
 
   const total =
     typeof rawMeta?.total === 'number' && Number.isFinite(rawMeta.total) && rawMeta.total >= 0
@@ -560,7 +593,9 @@ function mapCustomerLoanItem(
     DEFAULTED: 'defaulted',
     WITHDRAWN: 'withdrawn',
   };
-  const category = readStr(item, 'category', 'PERSONAL').toUpperCase() as NonNullable<Loan['category']>;
+  const category = readStr(item, 'category', 'PERSONAL').toUpperCase() as NonNullable<
+    Loan['category']
+  >;
   const loanType = readStr(item, 'loan_type', 'Loan').replaceAll('_', ' ');
   const tenorMonths = toCount(item.loan_tenor_in_months);
 
@@ -613,11 +648,7 @@ function parseRestrictionActorType(value: string): CustomerRestrictionActorType 
 
 function parseFreezeReasonCode(value: string): CustomerFreezeReasonCode | null {
   const normalized = value.trim().toUpperCase();
-  if (
-    normalized === 'LOST_DEVICE' ||
-    normalized === 'SUSPECTED_FRAUD' ||
-    normalized === 'OTHER'
-  ) {
+  if (normalized === 'LOST_DEVICE' || normalized === 'SUSPECTED_FRAUD' || normalized === 'OTHER') {
     return normalized;
   }
   return null;
@@ -721,7 +752,8 @@ function formatKycEnumLabel(raw: string): string {
 function formatKycDocumentTitle(kind: string, documentType: string): string {
   const kindKey = kind.trim().toUpperCase();
   const typeKey = documentType.trim().toUpperCase();
-  const kindLabel = KYC_DOCUMENT_KIND_LABEL[kindKey] ?? (kind ? formatKycEnumLabel(kind) : 'KYC document');
+  const kindLabel =
+    KYC_DOCUMENT_KIND_LABEL[kindKey] ?? (kind ? formatKycEnumLabel(kind) : 'KYC document');
   if (!typeKey) return kindLabel;
   const typeLabel = KYC_DOCUMENT_TYPE_LABEL[typeKey] ?? formatKycEnumLabel(documentType);
   return `${kindLabel} · ${typeLabel}`;
@@ -814,9 +846,7 @@ const KYC_CORRECTION_FIELD_LABELS: Record<string, string> = {
 export function formatKycCorrectionFieldLabel(field: string): string {
   return (
     KYC_CORRECTION_FIELD_LABELS[field] ??
-    field
-      .replace(/_/g, ' ')
-      .replace(/\b\w/g, (letter) => letter.toUpperCase())
+    field.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
   );
 }
 
@@ -842,11 +872,7 @@ function readStringValueMap(raw: unknown): Record<string, string | null> {
 }
 
 function parseKycCorrectionItem(raw: Record<string, unknown>): KycCorrectionRecord {
-  const customerObj = isRecord(raw.user)
-    ? raw.user
-    : isRecord(raw.customer)
-      ? raw.customer
-      : null;
+  const customerObj = isRecord(raw.user) ? raw.user : isRecord(raw.customer) ? raw.customer : null;
   const customerNameFromNested = customerObj
     ? [
         readStr(customerObj, 'first_name') || readStr(customerObj, 'firstName'),
@@ -857,10 +883,7 @@ function parseKycCorrectionItem(raw: Record<string, unknown>): KycCorrectionReco
         .join(' ') || readStr(customerObj, 'name')
     : '';
   const customerName =
-    readStr(raw, 'customer_name') ||
-    readStr(raw, 'customerName') ||
-    customerNameFromNested ||
-    null;
+    readStr(raw, 'customer_name') || readStr(raw, 'customerName') || customerNameFromNested || null;
 
   return {
     id: readStr(raw, 'id'),
@@ -872,12 +895,10 @@ function parseKycCorrectionItem(raw: Record<string, unknown>): KycCorrectionReco
     reason: readStr(raw, 'reason'),
     evidenceRef: readStr(raw, 'evidence_ref') || readStr(raw, 'evidenceRef'),
     requestedBy: readStr(raw, 'requested_by') || readStr(raw, 'requestedBy'),
-    requestedByName:
-      readStr(raw, 'requested_by_name') || readStr(raw, 'requestedByName') || null,
+    requestedByName: readStr(raw, 'requested_by_name') || readStr(raw, 'requestedByName') || null,
     requestedByEmail: readStr(raw, 'requested_by_email') || readStr(raw, 'requestedByEmail'),
     reviewedBy: readStr(raw, 'reviewed_by') || readStr(raw, 'reviewedBy') || null,
-    reviewedByEmail:
-      readStr(raw, 'reviewed_by_email') || readStr(raw, 'reviewedByEmail') || null,
+    reviewedByEmail: readStr(raw, 'reviewed_by_email') || readStr(raw, 'reviewedByEmail') || null,
     reviewedAt: readStr(raw, 'reviewed_at') || readStr(raw, 'reviewedAt') || null,
     reviewNote: readStr(raw, 'review_note') || readStr(raw, 'reviewNote') || null,
     createdAt: readStr(raw, 'created_at') || readStr(raw, 'createdAt'),

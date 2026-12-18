@@ -7,10 +7,7 @@ import { EmptyState, EmptyStateIllustration } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state';
 import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
 import { cn } from '@/lib/utils';
-import {
-  approveKycCorrectionClient,
-  rejectKycCorrectionClient,
-} from '../actions/users.client';
+import { approveKycCorrectionClient, rejectKycCorrectionClient } from '../actions/users.client';
 import { formatKycCorrectionFieldLabel } from '../mappers';
 import type { KycCorrectionRecord, KycCorrectionStatus } from '../types/user';
 
@@ -91,9 +88,7 @@ export function CustomerCorrectionHistoryTab({
   const [noteValue, setNoteValue] = useState('');
 
   const filtered =
-    statusFilter === 'all'
-      ? records
-      : records.filter((record) => record.status === statusFilter);
+    statusFilter === 'all' ? records : records.filter((record) => record.status === statusFilter);
 
   async function handleApprove(record: KycCorrectionRecord) {
     setActionError(null);
@@ -110,10 +105,7 @@ export function CustomerCorrectionHistoryTab({
     }
   }
 
-  async function handleRejectOrWithdraw(
-    record: KycCorrectionRecord,
-    mode: 'reject' | 'withdraw',
-  ) {
+  async function handleRejectOrWithdraw(record: KycCorrectionRecord, mode: 'reject' | 'withdraw') {
     const trimmed = noteValue.trim();
     if (!trimmed) {
       setActionError(
@@ -197,7 +189,9 @@ export function CustomerCorrectionHistoryTab({
         ) : filtered.length === 0 ? (
           <EmptyState
             illustration={
-              <EmptyStateIllustration variant={statusFilter === 'all' ? 'transactions' : 'search'} />
+              <EmptyStateIllustration
+                variant={statusFilter === 'all' ? 'transactions' : 'search'}
+              />
             }
             heading="No correction requests found"
             description={
@@ -211,10 +205,7 @@ export function CustomerCorrectionHistoryTab({
           <ul className="flex flex-col gap-4">
             {filtered.map((record) => {
               const keys = Array.from(
-                new Set([
-                  ...Object.keys(record.newValues),
-                  ...Object.keys(record.previousValues),
-                ]),
+                new Set([...Object.keys(record.newValues), ...Object.keys(record.previousValues)]),
               );
               const isOwn = isOwnRequest(record, currentStaffId, currentStaffEmail);
               const isBusy = busyId === record.id;

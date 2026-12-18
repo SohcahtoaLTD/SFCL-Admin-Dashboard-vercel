@@ -91,7 +91,9 @@ describe('EditCustomerDetailsModal', () => {
 
     expect((screen.getByLabelText(/First Name/i) as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByLabelText(/Phone Number/i) as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByLabelText(/Residential Address/i) as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getByLabelText(/Residential Address/i) as HTMLInputElement).disabled).toBe(
+      false,
+    );
 
     fireEvent.change(screen.getByLabelText(/Residential Address/i), {
       target: { value: '12 Adeola Odeku Street, Victoria Island' },

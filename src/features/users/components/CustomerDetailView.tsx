@@ -52,12 +52,7 @@ import {
   INVESTMENT_STATUS_TONE,
   type Investment,
 } from '@/features/investments';
-import {
-  LOAN_STATUS_LABEL,
-  LOAN_STATUS_TONE,
-  type Loan,
-  type LoanStatus,
-} from '@/features/loans';
+import { LOAN_STATUS_LABEL, LOAN_STATUS_TONE, type Loan, type LoanStatus } from '@/features/loans';
 import {
   formatCompactNaira,
   formatDisplayDate,
@@ -677,9 +672,8 @@ function CustomerDetailView({
   const [statusError, setStatusError] = useState<string | null>(null);
 
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false);
-  const [statusHistory, setStatusHistory] = useState<CustomerStatusHistoryItem[]>(
-    initialStatusHistory,
-  );
+  const [statusHistory, setStatusHistory] =
+    useState<CustomerStatusHistoryItem[]>(initialStatusHistory);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [kycCorrections, setKycCorrections] =
     useState<KycCorrectionRecord[]>(initialKycCorrections);
@@ -779,9 +773,7 @@ function CustomerDetailView({
         .then(setStatusHistory)
         .catch(() => {});
     } catch (error) {
-      setStatusError(
-        error instanceof Error ? error.message : 'Unable to update customer status.',
-      );
+      setStatusError(error instanceof Error ? error.message : 'Unable to update customer status.');
       if (error instanceof CustomerStatusActionError && error.status === 409) {
         router.refresh();
       }
@@ -819,9 +811,7 @@ function CustomerDetailView({
         .catch(() => {});
       router.refresh();
     } catch (error) {
-      setStatusError(
-        error instanceof Error ? error.message : 'Unable to freeze customer account.',
-      );
+      setStatusError(error instanceof Error ? error.message : 'Unable to freeze customer account.');
       if (error instanceof CustomerStatusActionError && error.status === 409) {
         router.refresh();
       }
@@ -928,7 +918,8 @@ function CustomerDetailView({
     let targetDoc = doc;
     if (areKycLinksExpiringSoon()) {
       const refreshed = await loadKycDocuments();
-      targetDoc = refreshed.find((item) => item.id === doc.id || item.fileName === doc.fileName) ?? doc;
+      targetDoc =
+        refreshed.find((item) => item.id === doc.id || item.fileName === doc.fileName) ?? doc;
     }
     const url = targetDoc.downloadUrl ?? targetDoc.viewUrl;
     if (!url) {
@@ -1136,18 +1127,24 @@ function CustomerDetailView({
               return truncated;
             })
           : tab === 'loans'
-            ? fetchAllCustomerLoansTabClient(user.id, 'loan', customerSummary, controller.signal).then(
-                ({ items, truncated }) => {
-                  setFullTabItems((prev) => ({ ...prev, loans: items }));
-                  return truncated;
-                },
-              )
-            : fetchAllCustomerLoansTabClient(user.id, 'lease', customerSummary, controller.signal).then(
-                ({ items, truncated }) => {
-                  setFullTabItems((prev) => ({ ...prev, lease: items }));
-                  return truncated;
-                },
-              );
+            ? fetchAllCustomerLoansTabClient(
+                user.id,
+                'loan',
+                customerSummary,
+                controller.signal,
+              ).then(({ items, truncated }) => {
+                setFullTabItems((prev) => ({ ...prev, loans: items }));
+                return truncated;
+              })
+            : fetchAllCustomerLoansTabClient(
+                user.id,
+                'lease',
+                customerSummary,
+                controller.signal,
+              ).then(({ items, truncated }) => {
+                setFullTabItems((prev) => ({ ...prev, lease: items }));
+                return truncated;
+              });
 
     request
       .then((truncated) => {
@@ -1298,7 +1295,9 @@ function CustomerDetailView({
     const historyActor = latestFreezeEvent?.changedBy?.trim();
     const rawFrozenBy = user.frozenBy?.trim();
     const looksLikeUuid = (value?: string | null) =>
-      Boolean(value && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value));
+      Boolean(
+        value && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value),
+      );
     if (historyActor && !looksLikeUuid(historyActor)) {
       const actorTag =
         latestFreezeEvent?.actorType === 'ADMIN'
@@ -1418,10 +1417,14 @@ function CustomerDetailView({
             className="flex flex-col gap-3 rounded-xl border border-error-200 bg-error-50/90 px-5 py-4"
           >
             <div className="flex items-center gap-2 font-body text-[13px] font-bold text-error-700">
-              <Lock1 size={16} variant="Linear" color="currentColor" className="shrink-0" aria-hidden="true" />
-              <span>
-                Account frozen{user.frozenReference ? ` · ${user.frozenReference}` : ''}
-              </span>
+              <Lock1
+                size={16}
+                variant="Linear"
+                color="currentColor"
+                className="shrink-0"
+                aria-hidden="true"
+              />
+              <span>Account frozen{user.frozenReference ? ` · ${user.frozenReference}` : ''}</span>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="min-w-0">
@@ -1621,255 +1624,260 @@ function CustomerDetailView({
           />
         ) : (
           <>
-        <div className="flex flex-col gap-3 border-b border-neutral-25 px-5 py-4 md:flex-row md:items-center md:justify-between">
-          <div role="group" aria-label="Status" className="flex flex-wrap gap-2.5">
-            {statusOptions.map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                onClick={() => {
-                  setStatusFilter(option.value);
-                  setPage(1);
-                }}
-                aria-pressed={statusFilter === option.value}
-                className={cn(
-                  'h-[30px] shrink-0 rounded-full border px-5 py-1 font-body text-[11px] font-bold leading-[140%]',
-                  statusFilter === option.value
-                    ? 'border-ink-strong bg-ink-strong text-base-white'
-                    : 'border-neutral-50 bg-base-white text-ink-strong hover:bg-cream-dark',
-                )}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <label className="flex h-10 w-full min-w-0 items-center gap-[10px] rounded-full border border-neutral-25 bg-white px-3.5 focus-within:outline-3 focus-within:outline-primary-200 sm:w-[264px]">
-              <span className="sr-only">Search</span>
-              <Search size={18} className="text-neutral-400" aria-hidden="true" />
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                  setPage(1);
-                }}
-                placeholder="Search"
-                className="min-w-0 flex-1 bg-transparent font-body text-sm outline-none placeholder:text-neutral-300"
-              />
-            </label>
-            <AmountRangeFilterPanel
-              filters={amountFilters}
-              onApply={(next) => {
-                setAmountFilters(next);
-                setPage(1);
-              }}
-            />
-            <button
-              type="button"
-              onClick={exportActiveTabToCsv}
-              disabled={activeRowCount === 0}
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-neutral-50 bg-white px-4 font-body text-sm font-bold text-ink-strong hover:bg-cream-dark disabled:pointer-events-none disabled:opacity-50"
-            >
-              <Image src="/export-csv.svg" alt="" width={16} height={16} />
-              Export CSV
-            </button>
-          </div>
-        </div>
-
-        {activeRowCount === 0 ? (
-          <CustomerTableEmptyState
-            itemLabel={TAB_ITEM_LABEL[tab]}
-            failed={tab === 'lease' ? unavailable.loans : unavailable[tab]}
-            search={search}
-            onClearSearch={() => {
-              setSearch('');
-              setPage(1);
-            }}
-          />
-        ) : (
-          <>
-            <div className="max-h-[420px] w-full overflow-auto overscroll-x-contain pr-2 pb-3 scrollbar-thin">
-              {tab === 'transactions' && (
-                <table className="w-full min-w-[900px] table-fixed border-collapse">
-                  <thead className="sticky top-0 z-10 bg-cream">
-                    <tr className="border-b border-neutral-25 text-left">
-                      <th className={headCellClass}>Customer</th>
-                      <th className={headCellClass}>Reference</th>
-                      <th className={headCellClass}>Type</th>
-                      <th className={headCellClass}>Amount</th>
-                      <th className={headCellClass}>Status</th>
-                      <th className={headCellClass}>Date</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleTransactions.map((txn) => (
-                      <tr key={txn.id} className="hover:bg-neutral-25/60">
-                        <td className="min-w-0 px-5 py-3">
-                          <div className="flex min-w-0 items-center gap-3">
-                            <DirectionBadge
-                              direction={txn.direction === 'debit' ? 'debit' : 'credit'}
-                              iconSize={16}
-                              className="size-9"
-                            />
-                            <div className="min-w-0">
-                              <p className="truncate font-body text-[13px] leading-[150%] font-semibold text-[#0D0B09]">
-                                {txn.customerName}
-                              </p>
-                              <p className="truncate font-body text-[11px] leading-[140%] font-normal text-[#9E9791]">
-                                {txn.customerEmail}
-                              </p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className={cn(cellClass, 'truncate')} title={txn.reference}>
-                          {txn.reference}
-                        </td>
-                        <td className={cn(cellClass, 'font-semibold')}>{TYPE_LABEL[txn.type]}</td>
-                        <td
-                          className={cn(
-                            'px-5 py-3 font-numeric text-[13px] leading-[140%] font-bold tabular-nums',
-                            txn.direction === 'debit' ? 'text-[#AD2520]' : 'text-[#1f8d5f]',
-                          )}
-                        >
-                          {formatSignedAmount(txn)}
-                        </td>
-                        <td className="px-5 py-3">
-                          <StatusBadge tone={TRANSACTION_STATUS_TONE[txn.status]}>
-                            {capitalize(txn.status)}
-                          </StatusBadge>
-                        </td>
-                        <td className={cellClass}>{formatDisplayDate(txn.date)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-
-              {tab === 'investments' && (
-                <table className="w-full min-w-[900px] table-fixed border-collapse">
-                  <thead className="sticky top-0 z-10 bg-cream">
-                    <tr className="border-b border-neutral-25 text-left">
-                      <th className={headCellClass}>Customer</th>
-                      <th className={headCellClass}>Product</th>
-                      <th className={headCellClass}>Reference</th>
-                      <th className={headCellClass}>Amount</th>
-                      <th className={headCellClass}>Rate</th>
-                      <th className={headCellClass}>Maturity</th>
-                      <th className={headCellClass}>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleInvestments.map((inv) => (
-                      <tr key={inv.id} className="hover:bg-neutral-25/60">
-                        <td className="min-w-0 px-5 py-3">
-                          <div className="flex min-w-0 items-center gap-3">
-                            <AvatarInitials name={inv.customerName} size="sm" />
-                            <div className="min-w-0">
-                              <p className="truncate font-body text-[13px] leading-[150%] font-semibold text-[#0D0B09]">
-                                {inv.customerName}
-                              </p>
-                              <p className="truncate font-body text-[11px] leading-[140%] font-normal text-[#9E9791]">
-                                {inv.customerEmail}
-                              </p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className={cn(cellClass, 'truncate font-semibold')} title={inv.product}>
-                          {inv.product}
-                        </td>
-                        <td className={cn(cellClass, 'truncate')} title={inv.reference}>
-                          {inv.reference}
-                        </td>
-                        <td className="px-5 py-3 font-numeric text-[13px] leading-[140%] font-bold text-[#0D0B09] tabular-nums">
-                          {formatNaira(inv.amount)}
-                        </td>
-                        <td className={cellClass}>{inv.rate}</td>
-                        <td className={cellClass}>{inv.maturity}</td>
-                        <td className="px-5 py-3">
-                          <StatusBadge
-                            tone={INVESTMENT_STATUS_TONE[getInvestmentStatusBucket(inv)]}
-                          >
-                            {INVESTMENT_STATUS_LABEL[getInvestmentStatusBucket(inv)]}
-                          </StatusBadge>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-
-              {(tab === 'loans' || tab === 'lease') && (
-                <table className="w-full min-w-[900px] table-fixed border-collapse">
-                  <thead className="sticky top-0 z-10 bg-cream">
-                    <tr className="border-b border-neutral-25 text-left">
-                      <th className={headCellClass}>Customer</th>
-                      <th className={headCellClass}>Product</th>
-                      <th className={headCellClass}>Reference</th>
-                      <th className={headCellClass}>Amount</th>
-                      <th className={headCellClass}>Tenor</th>
-                      <th className={headCellClass}>Requested</th>
-                      <th className={headCellClass}>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleLoans.map((loan) => (
-                      <tr key={loan.id} className="hover:bg-neutral-25/60">
-                        <td className="min-w-0 px-5 py-3">
-                          <div className="flex min-w-0 items-center gap-3">
-                            <AvatarInitials name={loan.customerName} size="sm" />
-                            <div className="min-w-0">
-                              <p className="truncate font-body text-[13px] leading-[150%] font-semibold text-[#0D0B09]">
-                                {loan.customerName}
-                              </p>
-                              <p className="truncate font-body text-[11px] leading-[140%] font-normal text-[#9E9791]">
-                                {loan.customerEmail}
-                              </p>
-                            </div>
-                          </div>
-                        </td>
-                        <td
-                          className={cn(cellClass, 'truncate font-semibold')}
-                          title={String(loan.productName ?? loan.product)}
-                        >
-                          {loan.productName ?? loan.product}
-                        </td>
-                        <td className={cn(cellClass, 'truncate')} title={loan.reference}>
-                          {loan.reference}
-                        </td>
-                        <td className="px-5 py-3 font-numeric text-[13px] leading-[140%] font-bold text-[#0D0B09] tabular-nums">
-                          {formatNaira(loan.amount)}
-                        </td>
-                        <td className={cellClass}>{loan.tenor}</td>
-                        <td className={cellClass}>{loan.requested}</td>
-                        <td className="px-5 py-3">
-                          <StatusBadge tone={LOAN_STATUS_TONE[loan.status]}>
-                            {LOAN_STATUS_LABEL[loan.status]}
-                          </StatusBadge>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+            <div className="flex flex-col gap-3 border-b border-neutral-25 px-5 py-4 md:flex-row md:items-center md:justify-between">
+              <div role="group" aria-label="Status" className="flex flex-wrap gap-2.5">
+                {statusOptions.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter(option.value);
+                      setPage(1);
+                    }}
+                    aria-pressed={statusFilter === option.value}
+                    className={cn(
+                      'h-[30px] shrink-0 rounded-full border px-5 py-1 font-body text-[11px] font-bold leading-[140%]',
+                      statusFilter === option.value
+                        ? 'border-ink-strong bg-ink-strong text-base-white'
+                        : 'border-neutral-50 bg-base-white text-ink-strong hover:bg-cream-dark',
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <label className="flex h-10 w-full min-w-0 items-center gap-[10px] rounded-full border border-neutral-25 bg-white px-3.5 focus-within:outline-3 focus-within:outline-primary-200 sm:w-[264px]">
+                  <span className="sr-only">Search</span>
+                  <Search size={18} className="text-neutral-400" aria-hidden="true" />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(event) => {
+                      setSearch(event.target.value);
+                      setPage(1);
+                    }}
+                    placeholder="Search"
+                    className="min-w-0 flex-1 bg-transparent font-body text-sm outline-none placeholder:text-neutral-300"
+                  />
+                </label>
+                <AmountRangeFilterPanel
+                  filters={amountFilters}
+                  onApply={(next) => {
+                    setAmountFilters(next);
+                    setPage(1);
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={exportActiveTabToCsv}
+                  disabled={activeRowCount === 0}
+                  className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full border border-neutral-50 bg-white px-4 font-body text-sm font-bold text-ink-strong hover:bg-cream-dark disabled:pointer-events-none disabled:opacity-50"
+                >
+                  <Image src="/export-csv.svg" alt="" width={16} height={16} />
+                  Export CSV
+                </button>
+              </div>
             </div>
 
-            <div className="border-t border-neutral-25 px-5 py-4">
-              <Pagination
-                page={currentPage}
-                pageCount={pageCount}
-                onPageChange={useServerPaging ? handleServerPageChange : setPage}
-                summary={
-                  isTabBusy
-                    ? 'Loading…'
-                    : activeRowCount > 0
-                      ? `Showing ${rangeStart}–${rangeEnd} of ${activeRowCount}`
-                      : undefined
-                }
+            {activeRowCount === 0 ? (
+              <CustomerTableEmptyState
+                itemLabel={TAB_ITEM_LABEL[tab]}
+                failed={tab === 'lease' ? unavailable.loans : unavailable[tab]}
+                search={search}
+                onClearSearch={() => {
+                  setSearch('');
+                  setPage(1);
+                }}
               />
-            </div>
-          </>
-        )}
+            ) : (
+              <>
+                <div className="max-h-[420px] w-full overflow-auto overscroll-x-contain pr-2 pb-3 scrollbar-thin">
+                  {tab === 'transactions' && (
+                    <table className="w-full min-w-[900px] table-fixed border-collapse">
+                      <thead className="sticky top-0 z-10 bg-cream">
+                        <tr className="border-b border-neutral-25 text-left">
+                          <th className={headCellClass}>Customer</th>
+                          <th className={headCellClass}>Reference</th>
+                          <th className={headCellClass}>Type</th>
+                          <th className={headCellClass}>Amount</th>
+                          <th className={headCellClass}>Status</th>
+                          <th className={headCellClass}>Date</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleTransactions.map((txn) => (
+                          <tr key={txn.id} className="hover:bg-neutral-25/60">
+                            <td className="min-w-0 px-5 py-3">
+                              <div className="flex min-w-0 items-center gap-3">
+                                <DirectionBadge
+                                  direction={txn.direction === 'debit' ? 'debit' : 'credit'}
+                                  iconSize={16}
+                                  className="size-9"
+                                />
+                                <div className="min-w-0">
+                                  <p className="truncate font-body text-[13px] leading-[150%] font-semibold text-[#0D0B09]">
+                                    {txn.customerName}
+                                  </p>
+                                  <p className="truncate font-body text-[11px] leading-[140%] font-normal text-[#9E9791]">
+                                    {txn.customerEmail}
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className={cn(cellClass, 'truncate')} title={txn.reference}>
+                              {txn.reference}
+                            </td>
+                            <td className={cn(cellClass, 'font-semibold')}>
+                              {TYPE_LABEL[txn.type]}
+                            </td>
+                            <td
+                              className={cn(
+                                'px-5 py-3 font-numeric text-[13px] leading-[140%] font-bold tabular-nums',
+                                txn.direction === 'debit' ? 'text-[#AD2520]' : 'text-[#1f8d5f]',
+                              )}
+                            >
+                              {formatSignedAmount(txn)}
+                            </td>
+                            <td className="px-5 py-3">
+                              <StatusBadge tone={TRANSACTION_STATUS_TONE[txn.status]}>
+                                {capitalize(txn.status)}
+                              </StatusBadge>
+                            </td>
+                            <td className={cellClass}>{formatDisplayDate(txn.date)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+
+                  {tab === 'investments' && (
+                    <table className="w-full min-w-[900px] table-fixed border-collapse">
+                      <thead className="sticky top-0 z-10 bg-cream">
+                        <tr className="border-b border-neutral-25 text-left">
+                          <th className={headCellClass}>Customer</th>
+                          <th className={headCellClass}>Product</th>
+                          <th className={headCellClass}>Reference</th>
+                          <th className={headCellClass}>Amount</th>
+                          <th className={headCellClass}>Rate</th>
+                          <th className={headCellClass}>Maturity</th>
+                          <th className={headCellClass}>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleInvestments.map((inv) => (
+                          <tr key={inv.id} className="hover:bg-neutral-25/60">
+                            <td className="min-w-0 px-5 py-3">
+                              <div className="flex min-w-0 items-center gap-3">
+                                <AvatarInitials name={inv.customerName} size="sm" />
+                                <div className="min-w-0">
+                                  <p className="truncate font-body text-[13px] leading-[150%] font-semibold text-[#0D0B09]">
+                                    {inv.customerName}
+                                  </p>
+                                  <p className="truncate font-body text-[11px] leading-[140%] font-normal text-[#9E9791]">
+                                    {inv.customerEmail}
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+                            <td
+                              className={cn(cellClass, 'truncate font-semibold')}
+                              title={inv.product}
+                            >
+                              {inv.product}
+                            </td>
+                            <td className={cn(cellClass, 'truncate')} title={inv.reference}>
+                              {inv.reference}
+                            </td>
+                            <td className="px-5 py-3 font-numeric text-[13px] leading-[140%] font-bold text-[#0D0B09] tabular-nums">
+                              {formatNaira(inv.amount)}
+                            </td>
+                            <td className={cellClass}>{inv.rate}</td>
+                            <td className={cellClass}>{inv.maturity}</td>
+                            <td className="px-5 py-3">
+                              <StatusBadge
+                                tone={INVESTMENT_STATUS_TONE[getInvestmentStatusBucket(inv)]}
+                              >
+                                {INVESTMENT_STATUS_LABEL[getInvestmentStatusBucket(inv)]}
+                              </StatusBadge>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+
+                  {(tab === 'loans' || tab === 'lease') && (
+                    <table className="w-full min-w-[900px] table-fixed border-collapse">
+                      <thead className="sticky top-0 z-10 bg-cream">
+                        <tr className="border-b border-neutral-25 text-left">
+                          <th className={headCellClass}>Customer</th>
+                          <th className={headCellClass}>Product</th>
+                          <th className={headCellClass}>Reference</th>
+                          <th className={headCellClass}>Amount</th>
+                          <th className={headCellClass}>Tenor</th>
+                          <th className={headCellClass}>Requested</th>
+                          <th className={headCellClass}>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {visibleLoans.map((loan) => (
+                          <tr key={loan.id} className="hover:bg-neutral-25/60">
+                            <td className="min-w-0 px-5 py-3">
+                              <div className="flex min-w-0 items-center gap-3">
+                                <AvatarInitials name={loan.customerName} size="sm" />
+                                <div className="min-w-0">
+                                  <p className="truncate font-body text-[13px] leading-[150%] font-semibold text-[#0D0B09]">
+                                    {loan.customerName}
+                                  </p>
+                                  <p className="truncate font-body text-[11px] leading-[140%] font-normal text-[#9E9791]">
+                                    {loan.customerEmail}
+                                  </p>
+                                </div>
+                              </div>
+                            </td>
+                            <td
+                              className={cn(cellClass, 'truncate font-semibold')}
+                              title={String(loan.productName ?? loan.product)}
+                            >
+                              {loan.productName ?? loan.product}
+                            </td>
+                            <td className={cn(cellClass, 'truncate')} title={loan.reference}>
+                              {loan.reference}
+                            </td>
+                            <td className="px-5 py-3 font-numeric text-[13px] leading-[140%] font-bold text-[#0D0B09] tabular-nums">
+                              {formatNaira(loan.amount)}
+                            </td>
+                            <td className={cellClass}>{loan.tenor}</td>
+                            <td className={cellClass}>{loan.requested}</td>
+                            <td className="px-5 py-3">
+                              <StatusBadge tone={LOAN_STATUS_TONE[loan.status]}>
+                                {LOAN_STATUS_LABEL[loan.status]}
+                              </StatusBadge>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+
+                <div className="border-t border-neutral-25 px-5 py-4">
+                  <Pagination
+                    page={currentPage}
+                    pageCount={pageCount}
+                    onPageChange={useServerPaging ? handleServerPageChange : setPage}
+                    summary={
+                      isTabBusy
+                        ? 'Loading…'
+                        : activeRowCount > 0
+                          ? `Showing ${rangeStart}–${rangeEnd} of ${activeRowCount}`
+                          : undefined
+                    }
+                  />
+                </div>
+              </>
+            )}
           </>
         )}
       </div>
@@ -1969,7 +1977,9 @@ function CustomerDetailView({
             ) : statusHistory.length === 0 ? (
               <EmptyState
                 size="sm"
-                illustration={<EmptyStateIllustration variant="transactions" className="max-w-44" />}
+                illustration={
+                  <EmptyStateIllustration variant="transactions" className="max-w-44" />
+                }
                 heading="No status history yet"
                 description="No status changes recorded for this customer yet."
                 className="py-8"

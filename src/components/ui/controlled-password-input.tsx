@@ -54,7 +54,7 @@ function ControlledPasswordInput<TFieldValues extends FieldValues>({
           aria-invalid={!!fieldState.error || undefined}
           aria-describedby={errorId}
           className={cn(
-            'h-auto rounded-control border-neutral-50 bg-base-white px-4 py-4 pr-11.5 font-body text-body-md leading-(--text-body-base--line-height) font-medium tracking-normal placeholder:text-(length:--text-body-base) placeholder:leading-[var(--text-body-base--line-height)] placeholder:font-medium placeholder:tracking-normal md:text-[length:var(--text-body-base)] md:leading-[var(--text-body-base--line-height)] lg:rounded-control lg:bg-background lg:py-control-block',
+            'h-auto rounded-lg border-neutral-50 bg-base-white px-4 py-4 pr-11.5 font-body text-body-md leading-(--text-body-base--line-height) font-medium tracking-normal placeholder:text-(length:--text-body-base) placeholder:leading-[var(--text-body-base--line-height)] placeholder:font-medium placeholder:tracking-normal md:text-[length:var(--text-body-base)] md:leading-[var(--text-body-base--line-height)] lg:rounded-lg lg:bg-background lg:py-control-block',
             className,
           )}
         />

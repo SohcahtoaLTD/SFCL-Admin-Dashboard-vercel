@@ -50,6 +50,12 @@ export interface CustomerAccountDto {
   user_type?: string | null;
   bvn?: string | null;
   nin?: string | null;
+  bvn_verified?: boolean | null;
+  has_nin?: boolean | null;
+  kyc_tier?: number | null;
+  kyc_tier_name?: string | null;
+  registration_complete?: boolean | null;
+  frozen_by?: string | null;
   documents_verified?: string | null;
   proof_of_address_verification_status?: string | null;
   identification_doc_verification_status?: string | null;
@@ -74,6 +80,10 @@ export interface CustomerPaginationMeta {
 export interface CustomerListParams {
   page?: number;
   per_page?: number;
+  /** `USER` limits the list to customers, the same set the customer report counts. */
+  user_type?: 'USER';
+  /** `true` returns only frozen accounts, `false` only accounts that aren't frozen. */
+  is_frozen?: boolean;
 }
 
 export interface PaginatedCustomers {

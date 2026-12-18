@@ -85,7 +85,10 @@ export async function fetchAllCustomersClient(
 ): Promise<CollectedRows<AdminUser>> {
   return collectPages(
     async (page) => {
-      const result = await fetchCustomersClient({ page, per_page: COLLECTION_PAGE_SIZE }, signal);
+      const result = await fetchCustomersClient(
+        { page, per_page: COLLECTION_PAGE_SIZE, user_type: 'USER' },
+        signal,
+      );
       return { items: result.data, lastPage: result.meta.lastPage };
     },
     { signal },
@@ -153,7 +156,10 @@ export async function fetchCustomerTransactionsTabClient(
   params: CustomerListParams = {},
   signal?: AbortSignal,
 ): Promise<CustomerTabPage<Transaction>> {
-  const query = buildCustomersQueryString({ page: params.page ?? 1, per_page: params.per_page ?? 10 });
+  const query = buildCustomersQueryString({
+    page: params.page ?? 1,
+    per_page: params.per_page ?? 10,
+  });
   const response = await fetch(
     `/api/authenticated/api/user/admin/customers/${encodeURIComponent(customerId)}/transactions?${query}`,
     { method: 'GET', headers: { Accept: 'application/json' }, cache: 'no-store', signal },
@@ -172,7 +178,10 @@ export async function fetchCustomerInvestmentsTabClient(
   params: CustomerListParams = {},
   signal?: AbortSignal,
 ): Promise<CustomerTabPage<Investment>> {
-  const query = buildCustomersQueryString({ page: params.page ?? 1, per_page: params.per_page ?? 10 });
+  const query = buildCustomersQueryString({
+    page: params.page ?? 1,
+    per_page: params.per_page ?? 10,
+  });
   const response = await fetch(
     `/api/authenticated/api/user/admin/customers/${encodeURIComponent(customerId)}/investments?${query}`,
     { method: 'GET', headers: { Accept: 'application/json' }, cache: 'no-store', signal },
@@ -192,7 +201,10 @@ export async function fetchCustomerLoansTabClient(
   params: CustomerListParams = {},
   signal?: AbortSignal,
 ): Promise<CustomerTabPage<Loan>> {
-  const query = buildCustomersQueryString({ page: params.page ?? 1, per_page: params.per_page ?? 10 });
+  const query = buildCustomersQueryString({
+    page: params.page ?? 1,
+    per_page: params.per_page ?? 10,
+  });
   const response = await fetch(
     `/api/authenticated/api/user/admin/customers/${encodeURIComponent(customerId)}/loans?kind=${kind}&${query}`,
     { method: 'GET', headers: { Accept: 'application/json' }, cache: 'no-store', signal },
@@ -544,15 +556,12 @@ export async function requestKycCorrectionClient(
 export async function fetchPendingKycCorrectionsClient(
   signal?: AbortSignal,
 ): Promise<KycCorrectionRecord[]> {
-  const response = await fetch(
-    '/api/authenticated/api/user/admin/kyc-corrections?status=PENDING',
-    {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      cache: 'no-store',
-      signal,
-    },
-  );
+  const response = await fetch('/api/authenticated/api/user/admin/kyc-corrections?status=PENDING', {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    cache: 'no-store',
+    signal,
+  });
 
   if (!response.ok) {
     if (response.status === 401) notifyAuthenticationFailure();

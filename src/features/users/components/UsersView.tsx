@@ -69,7 +69,8 @@ function UserOverviewCards({ summary }: { summary: CustomerOverviewSummary }) {
     },
     {
       label: 'Active users',
-      value: summary.activeCustomers,
+      // Frozen accounts can't be used, so they count under Frozen, as in the Active tab.
+      value: Math.max(0, summary.activeCustomers - activeFrozenAccounts),
       caption: 'Completed registration',
       icon: '/pending-transaction.svg',
     },
@@ -112,7 +113,13 @@ function UserOverviewCards({ summary }: { summary: CustomerOverviewSummary }) {
                 <Lock1 size={18} variant="Linear" color="currentColor" />
               </span>
             ) : card.icon ? (
-              <Image src={card.icon} alt="" width={35} height={35} className="size-[35px] shrink-0" />
+              <Image
+                src={card.icon}
+                alt=""
+                width={35}
+                height={35}
+                className="size-[35px] shrink-0"
+              />
             ) : null}
           </div>
           <span className="font-numeric text-left text-[32px] leading-[125%] font-bold tracking-[-0.32px] text-ink-strong tabular-nums">
@@ -150,11 +157,15 @@ function UserRow({ user }: { user: AdminUser }) {
             <p className="truncate font-body text-[13px] leading-[150%] font-semibold text-[#0D0B09]">
               {user.name}
             </p>
-            <p className="truncate font-body text-[11px] leading-[140%] font-normal text-[#9E9791]">{user.email}</p>
+            <p className="truncate font-body text-[11px] leading-[140%] font-normal text-[#9E9791]">
+              {user.email}
+            </p>
           </div>
         </div>
       </td>
-      <td className="px-5 py-3 font-body text-[11px] leading-[140%] font-normal text-[#9E9791]">{user.phone}</td>
+      <td className="px-5 py-3 font-body text-[11px] leading-[140%] font-normal text-[#9E9791]">
+        {user.phone}
+      </td>
       <td className="whitespace-nowrap px-5 py-3 font-body text-[11px] leading-[140%] font-semibold text-[#9E9791]">
         {user.tier ?? '—'}
       </td>
@@ -186,7 +197,6 @@ function UsersView({
   initialStatus = 'all',
   isLiveApi = false,
 }: UsersViewProps) {
-
   const {
     status,
     setStatus,
@@ -348,17 +358,15 @@ function UsersView({
                   </tr>
                 </thead>
                 <tbody>
-                  {isLoading ? (
-                    Array.from({ length: 6 }).map((_, index) => (
-                      <tr key={index} className="border-b border-neutral-25/60">
-                        <td colSpan={5} className="px-5 py-3">
-                          <Skeleton className="h-9 w-full rounded-md" />
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    visibleRows.map((user) => <UserRow key={user.id} user={user} />)
-                  )}
+                  {isLoading
+                    ? Array.from({ length: 6 }).map((_, index) => (
+                        <tr key={index} className="border-b border-neutral-25/60">
+                          <td colSpan={5} className="px-5 py-3">
+                            <Skeleton className="h-9 w-full rounded-md" />
+                          </td>
+                        </tr>
+                      ))
+                    : visibleRows.map((user) => <UserRow key={user.id} user={user} />)}
                 </tbody>
               </table>
             </div>
@@ -368,7 +376,11 @@ function UsersView({
                 page={page}
                 pageCount={pageCount}
                 onPageChange={setPage}
-                summary={visibleRows.length > 0 ? `Showing ${startItem}–${endItem} of ${totalCount}` : undefined}
+                summary={
+                  visibleRows.length > 0
+                    ? `Showing ${startItem}–${endItem} of ${totalCount}`
+                    : undefined
+                }
               />
             </div>
           </>

@@ -120,7 +120,11 @@ export function KycDocumentsModal({
           )}
 
           {loading ? (
-            <div className="flex flex-col gap-3" aria-busy="true" aria-label="Loading KYC documents">
+            <div
+              className="flex flex-col gap-3"
+              aria-busy="true"
+              aria-label="Loading KYC documents"
+            >
               {Array.from({ length: 3 }).map((_, index) => (
                 <div
                   key={index}

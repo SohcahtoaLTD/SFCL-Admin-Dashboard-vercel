@@ -73,7 +73,7 @@ const EMPTY_VALUES: EditCustomerDetailsFormValues = {
 };
 
 const readOnlyInputClassName =
-  'h-auto rounded-control border-neutral-50 bg-neutral-25/70 px-4 py-4 font-body text-body-md leading-(--text-body-base--line-height) font-medium tracking-normal text-neutral-400 read-only:cursor-default focus-visible:ring-0 focus-visible:border-neutral-50 md:text-[length:var(--text-body-base)] md:leading-[var(--text-body-base--line-height)] lg:rounded-control lg:bg-neutral-25/70 lg:py-control-block';
+  'h-auto rounded-lg border-neutral-50 bg-neutral-25/70 px-4 py-4 font-body text-body-md leading-(--text-body-base--line-height) font-medium tracking-normal text-neutral-400 read-only:cursor-default focus-visible:ring-0 focus-visible:border-neutral-50 md:text-[length:var(--text-body-base)] md:leading-[var(--text-body-base--line-height)] lg:rounded-lg lg:bg-neutral-25/70 lg:py-control-block';
 
 function normalizeGender(value?: string): '' | 'MALE' | 'FEMALE' {
   const upper = (value ?? '').trim().toUpperCase();
@@ -164,9 +164,7 @@ export function EditCustomerDetailsModal({
       onOpenChange(false);
     } catch (error) {
       setSubmitError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to submit correction request right now.',
+        error instanceof Error ? error.message : 'Unable to submit correction request right now.',
       );
     } finally {
       setSubmitting(false);
@@ -266,7 +264,9 @@ export function EditCustomerDetailsModal({
                 captionLayout="dropdown"
                 label="Date of Birth"
                 placeholder="DD/MM/YYYY"
-                className={identityFieldsLocked ? 'bg-neutral-25/70 text-neutral-400' : 'bg-base-white'}
+                className={
+                  identityFieldsLocked ? 'bg-neutral-25/70 text-neutral-400' : 'bg-base-white'
+                }
               />
               <ControlledSelect
                 control={form.control}
@@ -322,7 +322,7 @@ export function EditCustomerDetailsModal({
                   aria-describedby={reasonError ? reasonErrorId : undefined}
                   placeholder="Explain why this detail is being corrected (at least 10 characters)…"
                   {...form.register('reason')}
-                  className="w-full resize-none rounded-control border border-neutral-50 bg-base-white px-4 py-3 font-body text-body-md leading-relaxed text-ink-strong placeholder:text-neutral-300 focus-visible:border-brand-primary focus-visible:ring-2 focus-visible:ring-brand-primary/20 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-neutral-25/70 disabled:text-neutral-400"
+                  className="w-full resize-none rounded-lg border border-neutral-50 bg-base-white px-4 py-3 font-body text-body-md leading-relaxed text-ink-strong placeholder:text-neutral-300 focus-visible:border-brand-primary focus-visible:ring-2 focus-visible:ring-brand-primary/20 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-neutral-25/70 disabled:text-neutral-400"
                 />
                 {reasonError && (
                   <p

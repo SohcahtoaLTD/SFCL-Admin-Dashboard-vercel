@@ -41,7 +41,9 @@ function UserDetailSheet({ user: selected, onOpenChange }: UserDetailSheetProps)
       <DetailSheetHeader
         icon={<AvatarInitials name={user.name} size="default" />}
         title={user.name}
-        badge={<StatusBadge tone={STATUS_TONE[user.status]}>{STATUS_LABEL[user.status]}</StatusBadge>}
+        badge={
+          <StatusBadge tone={STATUS_TONE[user.status]}>{STATUS_LABEL[user.status]}</StatusBadge>
+        }
         subtitle={user.email}
         closeLabel="Close user details"
       />
@@ -54,10 +56,19 @@ function UserDetailSheet({ user: selected, onOpenChange }: UserDetailSheetProps)
           <DetailRow label="Tier" value={user.tier ?? 'No tier'} />
           <DetailRow
             label="BVN"
-            value={user.bvnVerified === false ? 'Unverified' : user.status === 'pending' ? 'Unverified' : 'Verified'}
+            value={
+              user.bvnVerified === false
+                ? 'Unverified'
+                : user.status === 'pending'
+                  ? 'Unverified'
+                  : 'Verified'
+            }
           />
           <DetailRow label="Registered" value={formatJoinedDate(user.joinedDate)} />
-          <DetailRow label="Last login" value={formatJoinedDate(user.lastLogin || user.joinedDate)} />
+          <DetailRow
+            label="Last login"
+            value={formatJoinedDate(user.lastLogin || user.joinedDate)}
+          />
         </DetailCard>
       </DetailSheetBody>
     </DetailSheet>

@@ -13,6 +13,7 @@ import {
   parseCustomerStatusHistoryResponse,
   parseCustomerTransactionsTabResponse,
   parseCustomersResponse,
+  parseCustomersTotal,
   parseUnfreezeCustomerResponse,
 } from './mappers';
 
@@ -21,6 +22,59 @@ describe('users mappers', () => {
     expect(buildCustomersQueryString()).toBe('page=1&per_page=15');
     expect(buildCustomersQueryString({ page: 3, per_page: 25 })).toBe('page=3&per_page=25');
     expect(buildCustomersQueryString({ page: 0, per_page: 500 })).toBe('page=1&per_page=100');
+  });
+
+  it('adds user_type to the customer list query', () => {
+    expect(buildCustomersQueryString({ page: 2, per_page: 100, user_type: 'USER' })).toBe(
+      'page=2&per_page=100&user_type=USER',
+    );
+  });
+
+  it('adds is_frozen to the customer list query only when it is set', () => {
+    expect(buildCustomersQueryString({ per_page: 1, user_type: 'USER', is_frozen: true })).toBe(
+      'page=1&per_page=1&user_type=USER&is_frozen=true',
+    );
+    expect(buildCustomersQueryString({ is_frozen: false })).toBe(
+      'page=1&per_page=15&is_frozen=false',
+    );
+  });
+
+  it('reads the list total without counting the rows', () => {
+    expect(parseCustomersTotal({ data: { data: [{ id: 'a' }], meta: { total: 7 } } })).toBe(7);
+    expect(parseCustomersTotal({ data: [], meta: { total: 0 } })).toBe(0);
+    expect(parseCustomersTotal({ data: { data: [{ id: 'a' }] } })).toBeNull();
+    expect(parseCustomersTotal({ data: { data: [], meta: { total: '3' } } })).toBeNull();
+    expect(parseCustomersTotal(null)).toBeNull();
+  });
+
+  it('maps the list fields that replace BVN and NIN', () => {
+    const base = { id: 'c1', first_name: 'Ada', account_status: 'ACTIVE' };
+    const gold = mapCustomerAccountDto({
+      ...base,
+      kyc_tier: 3,
+      bvn_verified: true,
+      registration_complete: true,
+    });
+    expect(gold).toMatchObject({ tier: 'Tier 3', bvnVerified: true, status: 'active' });
+
+    const unfinished = mapCustomerAccountDto({
+      ...base,
+      kyc_tier: 0,
+      registration_complete: false,
+    });
+    expect(unfinished).toMatchObject({ tier: null, status: 'pending' });
+
+    const inactive = mapCustomerAccountDto({
+      ...base,
+      account_status: 'INACTIVE',
+      registration_complete: true,
+    });
+    expect(inactive.status).toBe('suspended');
+
+    const selfFrozen = mapCustomerAccountDto({ ...base, is_frozen: true, frozen_by: 'c1' });
+    expect(selfFrozen).toMatchObject({ isFrozen: true, frozenByCustomer: true, status: 'active' });
+    const staffFrozen = mapCustomerAccountDto({ ...base, is_frozen: true, frozen_by: 'staff' });
+    expect(staffFrozen.frozenByCustomer).toBe(false);
   });
 
   it('maps CustomerAccountDto from GET /api/user/user/all', () => {
@@ -65,28 +119,32 @@ describe('users mappers', () => {
   });
 
   it('parses paginated customer response envelope', () => {
-    const parsed = parseCustomersResponse({
-      status_code: 200,
-      success: true,
-      data: {
-        data: [
-          {
-            id: 'cust-1',
-            first_name: 'Ngozi',
-            last_name: 'Eze',
-            email: 'ngozi@example.com',
-            phone: '08023456789',
-            account_status: 'PENDING',
-            created_at: '2026-11-05T10:00:00.000Z',
+    const parsed = parseCustomersResponse(
+      {
+        status_code: 200,
+        success: true,
+        data: {
+          data: [
+            {
+              id: 'cust-1',
+              first_name: 'Ngozi',
+              last_name: 'Eze',
+              email: 'ngozi@example.com',
+              phone: '08023456789',
+              account_status: 'PENDING',
+              created_at: '2026-11-05T10:00:00.000Z',
+            },
+          ],
+          meta: {
+            total: 32,
+            page: 2,
+            last_page: 3,
           },
-        ],
-        meta: {
-          total: 32,
-          page: 2,
-          last_page: 3,
         },
       },
-    }, 2, 15);
+      2,
+      15,
+    );
 
     expect(parsed.data).toHaveLength(1);
     expect(parsed.data[0].status).toBe('pending');
@@ -100,33 +158,37 @@ describe('users mappers', () => {
   });
 
   it('parses nested data.data.data customer response envelope', () => {
-    const parsed = parseCustomersResponse({
-      success: true,
-      data: {
+    const parsed = parseCustomersResponse(
+      {
+        success: true,
         data: {
-          data: [
-            {
-              id: 'cbf2760c-bfe3-426f-a48f-20c65daa4f8c',
-              first_name: 'Ayomide',
-              last_name: 'Asaniyan',
-              email: 'ayomidepaulasaniyan+100@gmail.com',
-              phone: '08142262663',
-              account_status: 'INACTIVE',
-              documents_verified: 'NOT_VERIFIED',
-              bvn: '',
-              nin: '',
-              created_at: '2026-11-13T08:56:06.505Z',
+          data: {
+            data: [
+              {
+                id: 'cbf2760c-bfe3-426f-a48f-20c65daa4f8c',
+                first_name: 'Ayomide',
+                last_name: 'Asaniyan',
+                email: 'ayomidepaulasaniyan+100@gmail.com',
+                phone: '08142262663',
+                account_status: 'INACTIVE',
+                documents_verified: 'NOT_VERIFIED',
+                bvn: '',
+                nin: '',
+                created_at: '2026-11-13T08:56:06.505Z',
+              },
+            ],
+            meta: {
+              total: 20,
+              page: '1',
+              last_page: 2,
             },
-          ],
-          meta: {
-            total: 20,
-            page: '1',
-            last_page: 2,
           },
         },
+        meta: { timestamp: '2026-11-20T07:51:47.970Z', statusCode: 200 },
       },
-      meta: { timestamp: '2026-11-20T07:51:47.970Z', statusCode: 200 },
-    }, 1, 15);
+      1,
+      15,
+    );
 
     expect(parsed.data).toHaveLength(1);
     expect(parsed.data[0].name).toBe('Ayomide Asaniyan');
@@ -180,17 +242,20 @@ describe('users mappers', () => {
       ],
     });
 
-    const summary = buildCustomerOverviewSummary([
-      {
-        id: 'c1',
-        name: 'Tunde Bakare',
-        email: 'tunde@example.com',
-        phone: '08012345678',
-        role: 'customer',
-        status: 'active',
-        joinedDate: '2026-11-01T10:00:00.000Z',
-      },
-    ], admins);
+    const summary = buildCustomerOverviewSummary(
+      [
+        {
+          id: 'c1',
+          name: 'Tunde Bakare',
+          email: 'tunde@example.com',
+          phone: '08012345678',
+          role: 'customer',
+          status: 'active',
+          joinedDate: '2026-11-01T10:00:00.000Z',
+        },
+      ],
+      admins,
+    );
 
     expect(summary).toEqual({
       totalCustomers: 1,
@@ -443,9 +508,7 @@ describe('users mappers', () => {
     expect(profile.user.frozenByCustomer).toBe(false);
     expect(profile.user.frozenAt).toBe('2026-12-01T09:14:22.000Z');
     expect(profile.user.frozenBy).toBe('admin@sfcl.com');
-    expect(profile.user.frozenReason).toBe(
-      'Customer called from registered number; ticket #1234',
-    );
+    expect(profile.user.frozenReason).toBe('Customer called from registered number; ticket #1234');
 
     const unfrozen = parseUnfreezeCustomerResponse({
       id: 'row-1',

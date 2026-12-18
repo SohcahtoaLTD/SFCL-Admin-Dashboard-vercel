@@ -170,18 +170,13 @@ export function KycCorrectionsModal({
       setActionSuccess('Correction approved and applied to the customer profile.');
       onActionComplete?.();
     } catch (error) {
-      setActionError(
-        error instanceof Error ? error.message : 'Unable to approve this correction.',
-      );
+      setActionError(error instanceof Error ? error.message : 'Unable to approve this correction.');
     } finally {
       setBusyId(null);
     }
   }
 
-  async function handleRejectOrWithdraw(
-    record: KycCorrectionRecord,
-    mode: 'reject' | 'withdraw',
-  ) {
+  async function handleRejectOrWithdraw(record: KycCorrectionRecord, mode: 'reject' | 'withdraw') {
     const trimmed = noteInput.trim();
     if (!trimmed) {
       setActionError(
@@ -205,9 +200,7 @@ export function KycCorrectionsModal({
       setActiveNoteTarget(null);
       setNoteInput('');
       setActionSuccess(
-        mode === 'withdraw'
-          ? 'Correction request withdrawn.'
-          : 'Correction request rejected.',
+        mode === 'withdraw' ? 'Correction request withdrawn.' : 'Correction request rejected.',
       );
       onActionComplete?.();
     } catch (error) {
@@ -319,7 +312,8 @@ export function KycCorrectionsModal({
                           {displayCustomer}
                         </p>
                         <p className="mt-0.5 font-body text-xs text-neutral-400">
-                          Requested by {requesterLabel} · {formatCorrectionTimestamp(item.createdAt)}
+                          Requested by {requesterLabel} ·{' '}
+                          {formatCorrectionTimestamp(item.createdAt)}
                         </p>
                       </div>
                       <Link

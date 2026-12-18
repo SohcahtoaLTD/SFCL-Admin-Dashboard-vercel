@@ -72,7 +72,7 @@ export function ClosureNoteForm({ mode, busy, onCancel, onSubmit }: ClosureNoteF
           aria-invalid={showErrors && Boolean(error) ? true : undefined}
           aria-describedby={showErrors && error ? errorId : undefined}
           placeholder={copy.placeholder}
-          className="mt-3 w-full resize-none rounded-subcard border border-neutral-50 bg-base-white/70 px-4 py-3 font-body text-sm text-ink-strong placeholder:text-neutral-300 focus-visible:border-primary-500 focus-visible:ring-2 focus-visible:ring-primary-500/20 focus-visible:outline-none aria-invalid:border-error-400"
+          className="mt-3 w-full resize-none rounded-lg border border-neutral-50 bg-base-white/70 px-4 py-3 font-body text-sm text-ink-strong placeholder:text-neutral-300 focus-visible:border-primary-500 focus-visible:ring-2 focus-visible:ring-primary-500/20 focus-visible:outline-none aria-invalid:border-error-400"
         />
         <div className="mt-1 flex items-start justify-between gap-3">
           <p id={errorId} className="font-body text-xs text-error-600">

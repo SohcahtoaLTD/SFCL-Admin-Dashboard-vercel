@@ -308,7 +308,7 @@ function SupportDetailSheet({
                         ? 'Add an internal note for the team…'
                         : 'Optional reason for reopening…'
                   }
-                  className="w-full rounded-control border border-neutral-50 bg-base-white px-3.5 py-2.5 font-body text-sm leading-[150%] text-ink-strong placeholder:text-neutral-300 focus-visible:outline-2 focus-visible:outline-primary-500"
+                  className="w-full rounded-lg border border-neutral-50 bg-base-white px-3.5 py-2.5 font-body text-sm leading-[150%] text-ink-strong placeholder:text-neutral-300 focus-visible:outline-2 focus-visible:outline-primary-500"
                 />
                 {error && <p className="font-body text-xs font-medium text-error-600">{error}</p>}
                 <Button
